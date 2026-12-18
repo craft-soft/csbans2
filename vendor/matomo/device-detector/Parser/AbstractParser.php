@@ -28,20 +28,20 @@ abstract class AbstractParser
      * Holds the path to the yml file containing regexes
      * @var string
      */
-    protected $fixtureFile;
+    protected $fixtureFile = '';
 
     /**
      * Holds the internal name of the parser
      * Used for caching
      * @var string
      */
-    protected $parserName;
+    protected $parserName = '';
 
     /**
      * Holds the user agent to be parsed
      * @var string
      */
-    protected $userAgent;
+    protected $userAgent = '';
 
     /**
      * Holds the client hints to be parsed
@@ -59,19 +59,31 @@ abstract class AbstractParser
      * Holds an array with method that should be available global
      * @var array
      */
-    protected $globalMethods;
+    protected $globalMethods = [];
 
     /**
      * Holds an array with regexes to parse, if already loaded
      * @var array
      */
-    protected $regexList;
+    protected $regexList = [];
 
     /**
      * Holds the concatenated regex for all items in regex list
      * @var string
      */
-    protected $overAllMatch;
+    protected $overAllMatch = '';
+
+    /**
+     * Holds the concatenated regexes for each chunk of the regex list
+     * @var array<int, string>
+     */
+    protected $chunkMatches = [];
+
+    /**
+     * Number of regexes combined into one chunk by getRegexesForUserAgent()
+     * @var int
+     */
+    protected $regexChunkSize = 100;
 
     /**
      * Indicates how deep versioning will be detected
@@ -110,14 +122,14 @@ abstract class AbstractParser
     public const VERSION_TRUNCATION_NONE = -1;
 
     /**
-     * @var CacheInterface
+     * @var CacheInterface|null
      */
-    protected $cache;
+    protected $cache = null;
 
     /**
-     * @var YamlParser
+     * @var YamlParser|null
      */
-    protected $yamlParser;
+    protected $yamlParser = null;
 
     /**
      * parses the currently set useragents and returns possible results
@@ -139,6 +151,46 @@ abstract class AbstractParser
     }
 
     /**
+     * Restore useragent from client hints
+     */
+    public function restoreUserAgentFromClientHints(): void
+    {
+        if (null === $this->clientHints) {
+            return;
+        }
+
+        $deviceModel = $this->clientHints->getModel();
+
+        if ('' === $deviceModel) {
+            return;
+        }
+
+        // Restore Android User Agent
+        if ($this->hasUserAgentClientHintsFragment()) {
+            $osVersion = $this->clientHints->getOperatingSystemVersion();
+            $this->setUserAgent((string) \preg_replace(
+                '(Android (?:10[.\d]*; K|1[1-7]))',
+                \sprintf('Android %s; %s', '' !== $osVersion ? $osVersion : '10', $deviceModel),
+                $this->userAgent
+            ));
+        }
+
+        // Restore Desktop User Agent
+        if (!$this->hasDesktopFragment()) {
+            return;
+        }
+
+        $this->setUserAgent((string) \preg_replace(
+            ['(X11; Linux x86_64)', '(Windows NT 10\.0; Win64; x64)'],
+            [
+                \sprintf('X11; Linux x86_64; %s', $deviceModel),
+                \sprintf('Windows NT 10.0; Win64; x64; %s', $deviceModel),
+            ],
+            $this->userAgent
+        ));
+    }
+
+    /**
      * Set how DeviceDetector should return versions
      * @param int $type Any of the VERSION_TRUNCATION_* constants
      */
@@ -150,7 +202,7 @@ abstract class AbstractParser
             self::VERSION_TRUNCATION_MAJOR,
             self::VERSION_TRUNCATION_MINOR,
             self::VERSION_TRUNCATION_PATCH,
-        ])
+        ], true)
         ) {
             return;
         }
@@ -237,26 +289,68 @@ abstract class AbstractParser
     }
 
     /**
+     * Stores all data needed for parsing in the cache, so following detections don't need to build it
+     *
+     * Can be used to warm up a persistent cache (e.g. PhpFileCache) on deployment
+     */
+    public function warmUpCache(): void
+    {
+        $regexes = $this->getRegexes();
+
+        // some regex lists (e.g. client hints) are lookup tables, that are not matched against the useragent
+        if ([] === \array_column($regexes, 'regex')) {
+            return;
+        }
+
+        $this->getOverAllMatch();
+        $this->getChunkMatches();
+    }
+
+    /**
      * Returns the result of the parsed yml file defined in $fixtureFile
      *
      * @return array
      */
     protected function getRegexes(): array
     {
-        if (empty($this->regexList)) {
-            $cacheKey        = 'DeviceDetector-' . DeviceDetector::VERSION . 'regexes-' . $this->getName();
-            $cacheKey        = (string) \preg_replace('/([^a-z0-9_-]+)/i', '', $cacheKey);
-            $this->regexList = $this->getCache()->fetch($cacheKey);
+        if ([] === $this->regexList) {
+            $cacheKey     = $this->buildCacheKey('regexes');
+            $cacheContent = $this->getCache()->fetch($cacheKey);
 
-            if (empty($this->regexList)) {
-                $this->regexList = $this->getYamlParser()->parseFile(
+            if (\is_array($cacheContent)) {
+                $this->regexList = $cacheContent;
+            }
+
+            if ([] === $this->regexList) {
+                $parsedContent = $this->getYamlParser()->parseFile(
                     $this->getRegexesDirectory() . DIRECTORY_SEPARATOR . $this->fixtureFile
                 );
+
+                if (!\is_array($parsedContent)) {
+                    $parsedContent = [];
+                }
+
+                $this->regexList = $parsedContent;
                 $this->getCache()->save($cacheKey, $this->regexList);
             }
         }
 
         return $this->regexList;
+    }
+
+    /**
+     * Builds the cache key for the given parser and type of cached data
+     * Removes all characters, that are not allowed by all cache implementations
+     *
+     * @param string $type type of cached data (e.g. regexes)
+     *
+     * @return string
+     */
+    protected function buildCacheKey(string $type): string
+    {
+        $cacheKey = \sprintf('DeviceDetector-%s-%s-%s', DeviceDetector::VERSION, $type, $this->getName());
+
+        return (string) \preg_replace('/([^a-z0-9_-]+)/i', '', $cacheKey);
     }
 
     /**
@@ -271,7 +365,7 @@ abstract class AbstractParser
     {
         foreach (static::$clientHintMapping as $mappedName => $clientHints) {
             foreach ($clientHints as $clientHint) {
-                if (\strtolower($name) === \strtolower($clientHint)) {
+                if (0 === \strcasecmp($name, $clientHint)) {
                     return $mappedName;
                 }
             }
@@ -289,6 +383,45 @@ abstract class AbstractParser
     }
 
     /**
+     * Returns if the parsed UA contains the 'Windows NT;', 'X11; Linux x86_64'
+     * or 'Macintosh; Intel Mac OS X' fragments
+     *
+     * @return bool
+     *
+     * @throws \Exception
+     */
+    protected function hasDesktopFragment(): bool
+    {
+        $regexExcludeDesktopFragment = \implode('|', [
+            'CE-HTML',
+            ' Mozilla/|Andr[o0]id|Tablet|Mobile|iPhone|Windows Phone|ricoh|OculusBrowser',
+            'PicoBrowser|Lenovo|compatible; MSIE|Trident/|Tesla/|XBOX|FBMD/|ARM; ?([^)]+)',
+            'Steam',
+        ]);
+
+        return
+            null !== $this->matchUserAgent(
+                '(?:Windows (?:NT|IoT)|X11; (?:Linux|CrOS) x86_64|Macintosh; Intel Mac OS X)'
+            ) && null === $this->matchUserAgent($regexExcludeDesktopFragment);
+    }
+
+    /**
+     * Returns if the parsed UA contains the 'Android 10 K;' or Android 10 K Build/` fragment
+     *
+     * @return bool
+     */
+    protected function hasUserAgentClientHintsFragment(): bool
+    {
+        $pattern = '~Android (?:1[0-7][.\d]*; (?:K(?: Build/|[;)])|[A-Za-z0-9]{10}; U;.+)|1[0-7]\)) AppleWebKit~i';
+
+        if (\preg_match($pattern, $this->userAgent)) {
+            return false === \stripos($this->userAgent, 'Telegram-Android/');
+        }
+
+        return false;
+    }
+
+    /**
      * Matches the useragent against the given regex
      *
      * @param string $regex
@@ -302,7 +435,7 @@ abstract class AbstractParser
         $matches = [];
 
         // only match if useragent begins with given regex or there is no letter before it
-        $regex = '/(?:^|[^A-Z0-9\-_]|[^A-Z0-9\-]_|sprd-|MZ-)(?:' . \str_replace('/', '\/', $regex) . ')/i';
+        $regex = '#(?:^|[^A-Z0-9_-]|[^A-Z0-9-]_|sprd-|MZ-)(?:' . $regex . ')#i';
 
         try {
             if (\preg_match($regex, $this->userAgent, $matches)) {
@@ -329,8 +462,9 @@ abstract class AbstractParser
     {
         $search  = [];
         $replace = [];
+        $count   = \count($matches);
 
-        for ($nb = 1; $nb <= \count($matches); $nb++) {
+        for ($nb = 1; $nb <= $count; $nb++) {
             $search[]  = '$' . $nb;
             $replace[] = $matches[$nb] ?? '';
         }
@@ -376,27 +510,120 @@ abstract class AbstractParser
      * Method can be used to speed up detections by making a big check before doing checks for every single regex
      *
      * @return ?array
+     *
+     * @throws \Exception
      */
     protected function preMatchOverall(): ?array
     {
-        $regexes = $this->getRegexes();
-
-        $cacheKey = $this->parserName . DeviceDetector::VERSION . '-all';
-        $cacheKey = (string) \preg_replace('/([^a-z0-9_-]+)/i', '', $cacheKey);
-
-        if (empty($this->overAllMatch)) {
-            $this->overAllMatch = $this->getCache()->fetch($cacheKey);
+        if ([] === $this->getRegexes()) {
+            return null;
         }
 
+        return $this->matchUserAgent($this->getOverAllMatch());
+    }
+
+    /**
+     * Returns all regexes returned by getRegexes() reversed and concatenated with '|'
+     *
+     * @return string
+     */
+    protected function getOverAllMatch(): string
+    {
         if (empty($this->overAllMatch)) {
-            // reverse all regexes, so we have the generic one first, which already matches most patterns
-            $this->overAllMatch = \array_reduce(\array_reverse($regexes), static function ($val1, $val2) {
-                return !empty($val1) ? $val1 . '|' . $val2['regex'] : $val2['regex'];
-            });
-            $this->getCache()->save($cacheKey, $this->overAllMatch);
+            $cacheKey     = $this->buildCacheKey('all');
+            $overAllMatch = $this->getCache()->fetch($cacheKey);
+
+            if (\is_string($overAllMatch)) {
+                $this->overAllMatch = $overAllMatch;
+            }
+
+            if (empty($this->overAllMatch)) {
+                // reverse all regexes, so we have the generic one first, which already matches most patterns
+                $this->overAllMatch = (string) \array_reduce(
+                    \array_reverse($this->getRegexes()),
+                    static function ($val1, $val2) {
+                        return !empty($val1) ? $val1 . '|' . $val2['regex'] : $val2['regex'];
+                    }
+                );
+                $this->getCache()->save($cacheKey, $this->overAllMatch);
+            }
         }
 
-        return $this->matchUserAgent($this->overAllMatch);
+        return $this->overAllMatch;
+    }
+
+    /**
+     * Returns the part of the regex list that may contain the first regex matching the useragent
+     *
+     * The regex list is split into chunks and the regexes of each chunk are concatenated with '|'.
+     * All chunks before the first chunk whose combined regex matches the useragent are skipped, as they
+     * cannot contain a matching regex. The remaining regexes are returned starting with that chunk, so
+     * callers scanning for the first match still find it even if the combined regex matched although
+     * no single regex of the chunk does. This replaces up to one preg_match call per regex with one
+     * call per chunk and some calls within the matching chunk.
+     *
+     * @return array
+     *
+     * @throws \Exception
+     */
+    protected function getRegexesForUserAgent(): array
+    {
+        $regexes      = $this->getRegexes();
+        $chunkMatches = $this->getChunkMatches();
+
+        if ([] === $chunkMatches) {
+            return $regexes;
+        }
+
+        $candidates = [];
+
+        foreach ($chunkMatches as $index => $chunkMatch) {
+            if (null !== $this->matchUserAgent($chunkMatch)) {
+                return $candidates + \array_slice($regexes, $index * $this->regexChunkSize, null, true);
+            }
+
+            if (\PREG_NO_ERROR === \preg_last_error()) {
+                continue;
+            }
+
+            // the combined regex could not be evaluated (e.g. backtrack or JIT stack limit),
+            // so check the regexes of this chunk individually and continue with the next chunks
+            $candidates += \array_slice($regexes, $index * $this->regexChunkSize, $this->regexChunkSize, true);
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * Returns the regexes returned by getRegexes() split into chunks, each chunk concatenated with '|'
+     * Returns an empty array if the regex list is too short to be split into chunks
+     *
+     * @return array<int, string>
+     */
+    protected function getChunkMatches(): array
+    {
+        if ($this->regexChunkSize < 1 || \count($this->getRegexes()) <= $this->regexChunkSize) {
+            return [];
+        }
+
+        if (empty($this->chunkMatches)) {
+            $cacheKey     = $this->buildCacheKey('chunks' . $this->regexChunkSize);
+            $chunkMatches = $this->getCache()->fetch($cacheKey);
+
+            if (\is_array($chunkMatches)) {
+                $this->chunkMatches = $chunkMatches;
+            }
+
+            if (empty($this->chunkMatches)) {
+                foreach (\array_chunk($this->getRegexes(), $this->regexChunkSize) as $chunk) {
+                    $this->chunkMatches[] = \implode('|', \array_column($chunk, 'regex'));
+                }
+
+                $this->getCache()->save($cacheKey, $this->chunkMatches);
+            }
+        }
+
+        return $this->chunkMatches;
     }
 
     /**

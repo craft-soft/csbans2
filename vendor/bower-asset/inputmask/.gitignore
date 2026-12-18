@@ -9,3 +9,7 @@ npm-debug.log
 *.iml
 qunit/qunit.js
 qunit/qunit.js.map
+**/*.map
+dist/*.LICENSE
+local.log
+browserstack.err

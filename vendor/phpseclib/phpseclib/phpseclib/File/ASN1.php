@@ -641,9 +641,11 @@ class ASN1
                             if (isset($constant) && isset($temp['constant'])) {
                                 // Can only match if constants and class match.
                                 $maymatch = $constant == $temp['constant'] && $childClass == $tempClass;
-                            } else {
+                            } elseif (!isset($constant) && !isset($temp['constant'])) {
                                 // Can only match if no constant expected and type matches or is generic.
                                 $maymatch = !isset($child['constant']) && array_search($child['type'], array($temp['type'], self::TYPE_ANY, self::TYPE_CHOICE)) !== false;
+                            } else {
+                                $maymatch = false;
                             }
                         }
                     }
@@ -817,7 +819,11 @@ class ASN1
                     $temp = new BigInteger($decoded['content'], -256);
                 }
                 if (isset($mapping['mapping'])) {
-                    $temp = (int) $temp->toString();
+                    $temp = $temp->toString();
+                    if (strlen($temp) > 1) {
+                        return false;
+                    }
+                    $temp = (int) $temp;
                     return isset($mapping['mapping'][$temp]) ?
                         $mapping['mapping'][$temp] :
                         false;
@@ -1168,6 +1174,10 @@ class ASN1
      */
     function _decodeOID($content)
     {
+        if (!defined('PHP_INT_SIZE')) {
+            define('PHP_INT_SIZE', 4);
+        }
+
         static $eighty;
         if (!$eighty) {
             $eighty = new BigInteger(80);
@@ -1176,19 +1186,32 @@ class ASN1
         $oid = array();
         $pos = 0;
         $len = strlen($content);
+        // see https://github.com/openjdk/jdk/blob/2deb318c9f047ec5a4b160d66a4b52f93688ec42/src/java.base/share/classes/sun/security/util/ObjectIdentifier.java#L55
+        if ($len > 128) {
+            //user_error('Object Identifier size is limited to 128 bytes');
+            return false;
+        }
 
         if (ord($content[$len - 1]) & 0x80) {
             return false;
         }
 
         $n = new BigInteger();
+        $subn = $numBytes = 0;
         while ($pos < $len) {
             $temp = ord($content[$pos++]);
-            $n = $n->bitwise_leftShift(7);
-            $n = $n->bitwise_or(new BigInteger($temp & 0x7F));
-            if (~$temp & 0x80) {
-                $oid[] = $n;
-                $n = new BigInteger();
+            $subn <<= 7;
+            $subn |= ($temp & 0x7F);
+            $numBytes++;
+            $endByte = ~$temp & 0x80;
+            if ($numBytes === PHP_INT_SIZE || $endByte) {
+                $n = $n->bitwise_leftShift($numBytes * 7);
+                $n = $n->bitwise_or(new BigInteger($subn));
+                $subn = $numBytes = 0;
+                if ($endByte) {
+                    $oid[] = $n;
+                    $n = new BigInteger();
+                }
             }
         }
         $part1 = array_shift($oid);

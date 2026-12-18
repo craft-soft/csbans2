@@ -13,6 +13,7 @@ namespace Imagine\Gmagick;
 
 use Imagine\Driver\InfoProvider;
 use Imagine\Exception\InvalidArgumentException;
+use Imagine\Exception\NotSupportedException;
 use Imagine\Exception\OutOfBoundsException;
 use Imagine\Exception\RuntimeException;
 use Imagine\Factory\ClassFactoryInterface;
@@ -98,6 +99,27 @@ class Layers extends AbstractLayers implements InfoProvider
     public function coalesce()
     {
         static::getDriverInfo()->requireFeature(DriverInfo::FEATURE_COALESCELAYERS);
+        // GraphicsMagick refuses to coalesce a single image
+        if ($this->count() < 2) {
+            return $this;
+        }
+        try {
+            $coalescedResource = $this->resource->coalesceimages();
+        } catch (\GmagickException $e) {
+            throw new RuntimeException('Failed to coalesce layers', $e->getCode(), $e);
+        }
+
+        $count = $coalescedResource->getnumberimages();
+        for ($offset = 0; $offset < $count; $offset++) {
+            try {
+                $coalescedResource->setimageindex($offset);
+                $this->layers[$offset] = $this->getClassFactory()->createImage(ClassFactoryInterface::HANDLE_GMAGICK, $coalescedResource->getimage(), $this->palette, new MetadataBag());
+            } catch (\GmagickException $e) {
+                throw new RuntimeException('Failed to retrieve layer', $e->getCode(), $e);
+            }
+        }
+
+        return $this;
     }
 
     /**
@@ -108,6 +130,10 @@ class Layers extends AbstractLayers implements InfoProvider
     public function animate($format, $delay, $loops)
     {
         $formatInfo = Format::get($format);
+        if ($formatInfo !== null && $formatInfo->getID() === Format::ID_WEBP) {
+            // It would save only the first frame
+            throw new NotSupportedException('GraphicsMagick does not support animated webp pictures');
+        }
         if ($formatInfo === null || $formatInfo->getID() !== Format::ID_GIF) {
             throw new InvalidArgumentException('Animated picture is currently only supported on gif');
         }
@@ -120,6 +146,7 @@ class Layers extends AbstractLayers implements InfoProvider
             throw new InvalidArgumentException('Delay must be either null or a positive integer.');
         }
 
+        $this->merge();
         try {
             for ($offset = 0; $offset < $this->count(); $offset++) {
                 $this->resource->setimageindex($offset);

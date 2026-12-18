@@ -1,4 +1,4 @@
-module('Selection containers - Single');
+QUnit.module('Selection containers - Single');
 
 var SingleSelection = require('select2/selection/single');
 
@@ -8,7 +8,7 @@ var Utils = require('select2/utils');
 
 var options = new Options({});
 
-test('display uses templateSelection', function (assert) {
+QUnit.test('display uses templateSelection', function (assert) {
   var called = false;
 
   var templateOptions = new Options({
@@ -33,7 +33,7 @@ test('display uses templateSelection', function (assert) {
   assert.equal(out, 'test');
 });
 
-test('templateSelection can addClass', function (assert) {
+QUnit.test('templateSelection can addClass', function (assert) {
   var called = false;
 
   var templateOptions = new Options({
@@ -51,9 +51,12 @@ test('templateSelection can addClass', function (assert) {
 
   var $container = selection.selectionContainer();
 
-  var out = selection.display({
-    text: 'test'
-  }, $container);
+  var out = selection.display(
+    {
+      text: 'test'
+    },
+    $container
+  );
 
   assert.ok(called);
 
@@ -62,11 +65,8 @@ test('templateSelection can addClass', function (assert) {
   assert.ok($container.hasClass('testclass'));
 });
 
-test('empty update clears the selection', function (assert) {
-  var selection = new SingleSelection(
-    $('#qunit-fixture .single'),
-    options
-  );
+QUnit.test('empty update clears the selection', function (assert) {
+  var selection = new SingleSelection($('#qunit-fixture .single'), options);
 
   var $selection = selection.render();
   var $rendered = $selection.find('.select2-selection__rendered');
@@ -75,18 +75,11 @@ test('empty update clears the selection', function (assert) {
 
   selection.update([]);
 
-  assert.equal(
-    $rendered.text(),
-    '',
-    'There should have been nothing rendered'
-  );
+  assert.equal($rendered.text(), '', 'There should have been nothing rendered');
 });
 
-test('empty update clears the selection title', function (assert) {
-  var selection = new SingleSelection(
-    $('#qunit-fixture .single'),
-    options
-  );
+QUnit.test('empty update clears the selection title', function (assert) {
+  var selection = new SingleSelection($('#qunit-fixture .single'), options);
 
   var $selection = selection.render();
   var $rendered = $selection.find('.select2-selection__rendered');
@@ -102,34 +95,32 @@ test('empty update clears the selection title', function (assert) {
   );
 });
 
-test('update renders the data text', function (assert) {
-  var selection = new SingleSelection(
-    $('#qunit-fixture .single'),
-    options
-  );
+QUnit.test('update renders the data text', function (assert) {
+  var selection = new SingleSelection($('#qunit-fixture .single'), options);
 
   var $selection = selection.render();
   var $rendered = $selection.find('.select2-selection__rendered');
 
-  selection.update([{
-    text: 'test'
-  }]);
+  selection.update([
+    {
+      text: 'test'
+    }
+  ]);
 
   assert.equal($rendered.text(), 'test');
 });
 
-test('update sets the title to the data text', function (assert) {
-  var selection = new SingleSelection(
-    $('#qunit-fixture .single'),
-    options
-  );
+QUnit.test('update sets the title to the data text', function (assert) {
+  var selection = new SingleSelection($('#qunit-fixture .single'), options);
 
   var $selection = selection.render();
   var $rendered = $selection.find('.select2-selection__rendered');
 
-  selection.update([{
-    text: 'test'
-  }]);
+  selection.update([
+    {
+      text: 'test'
+    }
+  ]);
 
   assert.equal(
     $rendered.attr('title'),
@@ -138,19 +129,18 @@ test('update sets the title to the data text', function (assert) {
   );
 });
 
-test('update sets the title to the data title', function (assert) {
-  var selection = new SingleSelection(
-    $('#qunit-fixture .single'),
-    options
-  );
+QUnit.test('update sets the title to the data title', function (assert) {
+  var selection = new SingleSelection($('#qunit-fixture .single'), options);
 
   var $selection = selection.render();
   var $rendered = $selection.find('.select2-selection__rendered');
 
-  selection.update([{
-    text: 'test',
-    title: 'correct'
-  }]);
+  selection.update([
+    {
+      text: 'test',
+      title: 'correct'
+    }
+  ]);
 
   assert.equal(
     $rendered.attr('title'),
@@ -159,69 +149,134 @@ test('update sets the title to the data title', function (assert) {
   );
 });
 
-test('update should clear title for placeholder options', function (assert) {
-  var selection = new SingleSelection(
-    $('#qunit-fixture .single'),
-    options
-  );
+QUnit.test(
+  'update should clear title for placeholder options',
+  function (assert) {
+    var selection = new SingleSelection($('#qunit-fixture .single'), options);
 
-  var $selection = selection.render();
-  var $rendered = $selection.find('.select2-selection__rendered');
+    var $selection = selection.render();
+    var $rendered = $selection.find('.select2-selection__rendered');
 
-  $rendered.attr('title', 'testing');
+    $rendered.attr('title', 'testing');
 
-  selection.update([{
-    id: '',
-    text: ''
-  }]);
+    selection.update([
+      {
+        id: '',
+        text: ''
+      }
+    ]);
 
-  assert.equal(
-    $rendered.attr('title'),
-    undefined,
-    'The title should be removed if a placeholder is rendered'
-  );
-});
+    assert.equal(
+      $rendered.attr('title'),
+      undefined,
+      'The title should be removed if a placeholder is rendered'
+    );
+  }
+);
 
-test('update should clear title for options without text', function (assert) {
-  var selection = new SingleSelection(
-    $('#qunit-fixture .single'),
-    options
-  );
+QUnit.test(
+  'update should clear title for options without text',
+  function (assert) {
+    var selection = new SingleSelection($('#qunit-fixture .single'), options);
 
-  var $selection = selection.render();
-  var $rendered = $selection.find('.select2-selection__rendered');
+    var $selection = selection.render();
+    var $rendered = $selection.find('.select2-selection__rendered');
 
-  $rendered.attr('title', 'testing');
+    $rendered.attr('title', 'testing');
 
-  selection.update([{
-    id: ''
-  }]);
+    selection.update([
+      {
+        id: ''
+      }
+    ]);
 
-  assert.equal(
-    $rendered.attr('title'),
-    undefined,
-    'The title should be removed if there is no text or title property'
-  );
-});
+    assert.equal(
+      $rendered.attr('title'),
+      undefined,
+      'The title should be removed if there is no text or title property'
+    );
+  }
+);
 
-test('escapeMarkup is being used', function (assert) {
-  var selection = new SingleSelection(
-    $('#qunit-fixture .single'),
-    options
-  );
+QUnit.test('escapeMarkup is being used', function (assert) {
+  var selection = new SingleSelection($('#qunit-fixture .single'), options);
 
   var $selection = selection.render();
   var $rendered = $selection.find('.select2-selection__rendered');
 
   var unescapedText = '<script>bad("stuff");</script>';
 
-  selection.update([{
-    text: unescapedText
-  }]);
+  selection.update([
+    {
+      text: unescapedText
+    }
+  ]);
 
   assert.equal(
     $rendered.text(),
     unescapedText,
     'The text should be escaped by default to prevent injection'
+  );
+});
+
+QUnit.test('templateSelection can return HTML', function (assert) {
+  var templateOptions = new Options({
+    templateSelection: function (data) {
+      return $('<strong>' + data.text + '</strong>');
+    }
+  });
+
+  var selection = new SingleSelection(
+    $('#qunit-fixture .single'),
+    templateOptions
+  );
+
+  var $selection = selection.render();
+  var $rendered = $selection.find('.select2-selection__rendered');
+
+  selection.update([
+    {
+      text: 'test'
+    }
+  ]);
+
+  assert.equal(
+    $rendered.find('strong').length,
+    1,
+    'The HTML should be rendered'
+  );
+  assert.equal($rendered.text(), 'test', 'The text should be preserved');
+});
+
+QUnit.test('templateSelection escapes String objects', function (assert) {
+  var templateOptions = new Options({
+    templateSelection: function (data) {
+      return new String('<strong>' + data.text + '</strong>'); // jshint ignore:line
+    }
+  });
+
+  var selection = new SingleSelection(
+    $('#qunit-fixture .single'),
+    templateOptions
+  );
+
+  var $selection = selection.render();
+  var $rendered = $selection.find('.select2-selection__rendered');
+
+  selection.update([
+    {
+      text: 'test'
+    }
+  ]);
+
+  assert.equal(
+    $rendered.find('strong').length,
+    0,
+    'The HTML should be escaped'
+  );
+  assert.equal(
+    $rendered.text(),
+    '<strong>test</strong>',
+    'The text should be preserved'
   );
 });

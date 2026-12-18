@@ -1,6 +1,5 @@
 define([
   'jquery',
-  'require',
 
   './results',
 
@@ -9,6 +8,7 @@ define([
   './selection/placeholder',
   './selection/allowClear',
   './selection/search',
+  './selection/selectionCss',
   './selection/eventRelay',
 
   './utils',
@@ -32,25 +32,50 @@ define([
   './dropdown/minimumResultsForSearch',
   './dropdown/selectOnClose',
   './dropdown/closeOnSelect',
+  './dropdown/dropdownCss',
+  './dropdown/tagsSearchHighlight',
 
   './i18n/en'
-], function ($, require,
+], function (
+  $,
 
-             ResultsList,
+  ResultsList,
 
-             SingleSelection, MultipleSelection, Placeholder, AllowClear,
-             SelectionSearch, EventRelay,
+  SingleSelection,
+  MultipleSelection,
+  Placeholder,
+  AllowClear,
+  SelectionSearch,
+  SelectionCSS,
+  EventRelay,
 
-             Utils, Translation, DIACRITICS,
+  Utils,
+  Translation,
+  DIACRITICS,
 
-             SelectData, ArrayData, AjaxData, Tags, Tokenizer,
-             MinimumInputLength, MaximumInputLength, MaximumSelectionLength,
+  SelectData,
+  ArrayData,
+  AjaxData,
+  Tags,
+  Tokenizer,
+  MinimumInputLength,
+  MaximumInputLength,
+  MaximumSelectionLength,
 
-             Dropdown, DropdownSearch, HidePlaceholder, InfiniteScroll,
-             AttachBody, MinimumResultsForSearch, SelectOnClose, CloseOnSelect,
+  Dropdown,
+  DropdownSearch,
+  HidePlaceholder,
+  InfiniteScroll,
+  AttachBody,
+  MinimumResultsForSearch,
+  SelectOnClose,
+  CloseOnSelect,
+  DropdownCSS,
+  TagsSearchHighlight,
 
-             EnglishTranslation) {
-  function Defaults () {
+  EnglishTranslation
+) {
+  function Defaults() {
     this.reset();
   }
 
@@ -92,28 +117,7 @@ define([
       }
 
       if (options.tokenSeparators != null || options.tokenizer != null) {
-        options.dataAdapter = Utils.Decorate(
-          options.dataAdapter,
-          Tokenizer
-        );
-      }
-
-      if (options.query != null) {
-        var Query = require(options.amdBase + 'compat/query');
-
-        options.dataAdapter = Utils.Decorate(
-          options.dataAdapter,
-          Query
-        );
-      }
-
-      if (options.initSelection != null) {
-        var InitSelection = require(options.amdBase + 'compat/initSelection');
-
-        options.dataAdapter = Utils.Decorate(
-          options.dataAdapter,
-          InitSelection
-        );
+        options.dataAdapter = Utils.Decorate(options.dataAdapter, Tokenizer);
       }
     }
 
@@ -138,6 +142,13 @@ define([
         options.resultsAdapter = Utils.Decorate(
           options.resultsAdapter,
           SelectOnClose
+        );
+      }
+
+      if (options.tags) {
+        options.resultsAdapter = Utils.Decorate(
+          options.resultsAdapter,
+          TagsSearchHighlight
         );
       }
     }
@@ -165,13 +176,7 @@ define([
         );
       }
 
-      if (
-        options.dropdownCssClass != null ||
-        options.dropdownCss != null ||
-        options.adaptDropdownCssClass != null
-      ) {
-        var DropdownCSS = require(options.amdBase + 'compat/dropdownCss');
-
+      if (options.dropdownCssClass != null) {
         options.dropdownAdapter = Utils.Decorate(
           options.dropdownAdapter,
           DropdownCSS
@@ -213,16 +218,10 @@ define([
         );
       }
 
-      if (
-        options.containerCssClass != null ||
-        options.containerCss != null ||
-        options.adaptContainerCssClass != null
-      ) {
-        var ContainerCSS = require(options.amdBase + 'compat/containerCss');
-
+      if (options.selectionCssClass != null) {
         options.selectionAdapter = Utils.Decorate(
           options.selectionAdapter,
-          ContainerCSS
+          SelectionCSS
         );
       }
 
@@ -260,7 +259,7 @@ define([
   };
 
   Defaults.prototype.reset = function () {
-    function stripDiacritics (text) {
+    function stripDiacritics(text) {
       // Used 'uni range + named function' from http://jsperf.com/diacritics/18
       function match(a) {
         return DIACRITICS[a] || a;
@@ -269,9 +268,9 @@ define([
       return text.replace(/[^\u0000-\u007E]/g, match);
     }
 
-    function matcher (params, data) {
+    function matcher(params, data) {
       // Always return the object if there is nothing to compare
-      if ($.trim(params.term) === '') {
+      if (params.term == null || params.term.trim() === '') {
         return data;
       }
 
@@ -315,8 +314,8 @@ define([
     }
 
     this.defaults = {
-      amdBase: './',
       amdLanguageBase: './i18n/',
+      autocomplete: 'off',
       closeOnSelect: true,
       debug: false,
       dropdownAutoWidth: false,
@@ -346,17 +345,55 @@ define([
   Defaults.prototype.applyFromElement = function (options, $element) {
     var optionLanguage = options.language;
     var defaultLanguage = this.defaults.language;
-    var elementLanguage = $element.prop('lang');
-    var parentLanguage = $element.closest('[lang]').prop('lang');
+    var elementLanguage = $element[0].lang;
+    var elementClosest = $element.closest('[lang]');
+    var parentLanguage = elementClosest[0] ? elementClosest[0].lang : null;
 
-    var languages = Array.prototype.concat.call(
-      this._resolveLanguage(elementLanguage),
-      this._resolveLanguage(optionLanguage),
-      this._resolveLanguage(defaultLanguage),
-      this._resolveLanguage(parentLanguage)
-    );
+    // Split language sources into object overrides (custom messages defined
+    // inline) and string language codes (files to load). Object overrides
+    // take precedence over all string language codes, regardless of source,
+    // since they define messages directly rather than loading a translation
+    // file. Within each group, the existing develop precedence order is
+    // preserved: element [lang] > option > defaults > inherited [lang].
+    var objectLanguages = [];
+    var stringLanguages = [];
 
-    options.language = languages;
+    var collectObjects = function (language) {
+      var resolved = this._resolveLanguage(language);
+
+      for (var i = 0; i < resolved.length; i++) {
+        var item = resolved[i];
+
+        if (typeof item === 'object' && item !== null) {
+          objectLanguages.push(item);
+        }
+      }
+    };
+
+    var collectStrings = function (language) {
+      var resolved = this._resolveLanguage(language);
+
+      for (var i = 0; i < resolved.length; i++) {
+        var item = resolved[i];
+
+        if (!(typeof item === 'object' && item !== null)) {
+          stringLanguages.push(item);
+        }
+      }
+    };
+
+    // Object overrides take precedence over all string language codes.
+    collectObjects.call(this, optionLanguage);
+    collectObjects.call(this, defaultLanguage);
+
+    // String language codes, in existing develop precedence order:
+    // element [lang] > option > defaults > inherited [lang].
+    collectStrings.call(this, elementLanguage);
+    collectStrings.call(this, optionLanguage);
+    collectStrings.call(this, defaultLanguage);
+    collectStrings.call(this, parentLanguage);
+
+    options.language = objectLanguages.concat(stringLanguages);
 
     return options;
   };
@@ -370,13 +407,17 @@ define([
       return [];
     }
 
-    if ($.isPlainObject(language)) {
+    if (
+      typeof language === 'object' &&
+      language !== null &&
+      !Array.isArray(language)
+    ) {
       return [language];
     }
 
     var languages;
 
-    if (!$.isArray(language)) {
+    if (!Array.isArray(language)) {
       languages = [language];
     } else {
       languages = language;
@@ -422,13 +463,15 @@ define([
             // because of how Select2 helps load all possible translation files
             if (debug && window.console && console.warn) {
               console.warn(
-                'Select2: The language file for "' + language + '" could ' +
-                'not be automatically loaded. A fallback will be used instead.'
+                'Select2: The language file for "' +
+                  language +
+                  '" could ' +
+                  'not be automatically loaded. A fallback will be used instead.'
               );
             }
           }
         }
-      } else if ($.isPlainObject(language)) {
+      } else if (typeof language === 'object' && language !== null) {
         languageData = new Translation(language);
       } else {
         languageData = language;
@@ -441,7 +484,10 @@ define([
   };
 
   Defaults.prototype.set = function (key, value) {
-    var camelKey = $.camelCase(key);
+    function upperCaseLetter(_, letter) {
+      return letter.toUpperCase();
+    }
+    var camelKey = key.replace(/-([a-z])/g, upperCaseLetter);
 
     var data = {};
     data[camelKey] = value;

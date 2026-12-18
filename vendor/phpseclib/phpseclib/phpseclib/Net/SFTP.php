@@ -135,6 +135,15 @@ class SFTP extends SSH2
     var $packet_buffer = '';
 
     /**
+     * Number of requests whose replies haven't been read yet
+     *
+     * @var int
+     * @see self::_precheck()
+     * @access private
+     */
+    var $pending_replies = 0;
+
+    /**
      * Extensions supported by the server
      *
      * @var array
@@ -537,6 +546,15 @@ class SFTP extends SSH2
             return $this->_init_sftp_connection();
         }
 
+        // the server still replies to requests that earlier calls stopped waiting for, eg. because they timed out, and
+        // since most requests use the same request id, those replies would be taken as replies to this call's requests
+        $this->requestBuffer = array();
+        while ($this->pending_replies > 0) {
+            if ($this->_get_sftp_packet() === false) {
+                return false;
+            }
+        }
+
         return true;
     }
 
@@ -758,7 +776,8 @@ class SFTP extends SSH2
                 return false;
             }
             $this->canonicalize_paths = false;
-            $this->_reset_connection(NET_SSH2_DISCONNECT_CONNECTION_LOST);
+            $this->_reset_sftp();
+            return $this->_init_sftp_connection();
         }
 
         $this->_update_stat_cache($this->pwd, array());
@@ -914,6 +933,8 @@ class SFTP extends SSH2
      */
     function _realpath($path)
     {
+        $path = (string) $path;
+
         if (!$this->canonicalize_paths) {
             if ($this->pwd === true) {
                 return '.';
@@ -1007,6 +1028,8 @@ class SFTP extends SSH2
             return false;
         }
 
+        $dir = (string) $dir;
+
         // assume current dir if $dir is empty
         if ($dir === '') {
             $dir = './';
@@ -1016,6 +1039,9 @@ class SFTP extends SSH2
         }
 
         $dir = $this->_realpath($dir);
+        if ($dir === false) {
+            return false;
+        }
 
         // confirm that $dir is, in fact, a valid directory
         if ($this->use_stat_cache && is_array($this->_query_stat_cache($dir))) {
@@ -1100,7 +1126,13 @@ class SFTP extends SSH2
                 }
                 continue;
             }
-            if (is_array($this->_query_stat_cache($this->_realpath($dir . '/' . $value)))) {
+            if ($this->use_stat_cache) {
+                $is_directory = is_array($this->_query_stat_cache($this->_realpath($dir . '/' . $value)));
+            } else {
+                $stat = $this->lstat($dir . '/' . $value);
+                $is_directory = $stat && $stat['type'] === NET_SFTP_TYPE_DIRECTORY;
+            }
+            if ($is_directory) {
                 $temp = $this->_nlist_helper($dir . '/' . $value, true, $relativeDir . $value . '/');
                 $temp = is_array($temp) ? $temp : array();
                 $result = array_merge($result, $temp);
@@ -1122,6 +1154,18 @@ class SFTP extends SSH2
      */
     function rawlist($dir = '.', $recursive = false)
     {
+        return $this->_rawlist_helper($dir, $recursive, 0);
+    }
+
+    /**
+     * @param string $dir
+     * @param bool $recursive
+     * @param int $depth
+     * @return mixed
+     * @access private
+     */
+    function _rawlist_helper($dir, $recursive, $depth)
+    {
         $files = $this->_list($dir, true);
 
         // If we get an int back, then that is an "unexpected" status.
@@ -1133,8 +1177,6 @@ class SFTP extends SSH2
         if (!$recursive || $files === false) {
             return $files;
         }
-
-        static $depth = 0;
 
         foreach ($files as $key => $value) {
             if ($depth != 0 && $key == '..') {
@@ -1152,9 +1194,7 @@ class SFTP extends SSH2
             }
 
             if ($is_directory) {
-                $depth++;
-                $files[$key] = $this->rawlist($dir . '/' . $key, true);
-                $depth--;
+                $files[$key] = $this->_rawlist_helper($dir . '/' . $key, true, $depth + 1);
             } else {
                 $files[$key] = (object) $value;
             }
@@ -3592,7 +3632,7 @@ class SFTP extends SSH2
     {
         // in SSH2.php the timeout is cumulative per function call. eg. exec() will
         // timeout after 10s. but for SFTP.php it's cumulative per packet
-        $this->curTimeout = $this->timeout;
+        $this->curTimeout = $this->timeout ? $this->timeout : false;
 
         $packet = $this->use_request_id ?
             pack('NCNa*', strlen($data) + 5, $type, $request_id, $data) :
@@ -3601,6 +3641,7 @@ class SFTP extends SSH2
         $start = strtok(microtime(), ' ') + strtok(''); // http://php.net/microtime#61838
         $result = $this->_send_channel_packet(self::CHANNEL, $packet);
         $stop = strtok(microtime(), ' ') + strtok('');
+        $this->pending_replies++;
 
         if (defined('NET_SFTP_LOGGING')) {
             $packet_type = '-> ' . $this->packet_types[$type] .
@@ -3629,6 +3670,21 @@ class SFTP extends SSH2
     }
 
     /**
+     * Resets the SFTP channel for re-use
+     *
+     * @access private
+     */
+    function _reset_sftp()
+    {
+        $this->use_request_id = false;
+        $this->pwd = false;
+        $this->requestBuffer = array();
+        $this->packet_buffer = '';
+        $this->pending_replies = 0;
+        $this->partial_init = false;
+    }
+
+    /**
      * Resets a connection for re-use
      *
      * @param int $reason
@@ -3637,9 +3693,7 @@ class SFTP extends SSH2
     function _reset_connection($reason)
     {
         parent::_reset_connection($reason);
-        $this->use_request_id = false;
-        $this->pwd = false;
-        $this->requestBuffer = array();
+        $this->_reset_sftp();
     }
 
     /**
@@ -3668,7 +3722,7 @@ class SFTP extends SSH2
 
         // in SSH2.php the timeout is cumulative per function call. eg. exec() will
         // timeout after 10s. but for SFTP.php it's cumulative per packet
-        $this->curTimeout = $this->timeout;
+        $this->curTimeout = $this->timeout ? $this->timeout : false;
 
         $start = strtok(microtime(), ' ') + strtok(''); // http://php.net/microtime#61838
 
@@ -3678,9 +3732,10 @@ class SFTP extends SSH2
             if ($temp === true) {
                 if ($this->channel_status[self::CHANNEL] === NET_SSH2_MSG_CHANNEL_CLOSE) {
                     $this->channel_close = true;
+                    $this->packet_buffer = '';
+                    $this->pending_replies = 0;
                 }
                 $this->packet_type = false;
-                $this->packet_buffer = '';
                 return false;
             }
             if ($temp === false) {
@@ -3691,9 +3746,11 @@ class SFTP extends SSH2
         if (strlen($this->packet_buffer) < 4) {
             return false;
         }
-        extract(unpack('Nlength', $this->_string_shift($this->packet_buffer, 4)));
+        // what's been read of a packet stays in the buffer until all of it has been, so if reading it times out, the
+        // next call finishes reading it instead of taking the rest of it as the start of another packet
+        extract(unpack('Nlength', substr($this->packet_buffer, 0, 4)));
         $tempLength = $length;
-        $tempLength-= strlen($this->packet_buffer);
+        $tempLength-= strlen($this->packet_buffer) - 4;
 
         // 256 * 1024 is what SFTP_MAX_MSG_LENGTH is set to in OpenSSH's sftp-common.h
         if (!$this->allow_arbitrary_length_packets && !$this->use_request_id && $tempLength > 256 * 1024) {
@@ -3707,9 +3764,10 @@ class SFTP extends SSH2
             if (is_bool($temp)) {
                 if ($temp && $this->channel_status[self::CHANNEL] === NET_SSH2_MSG_CHANNEL_CLOSE) {
                     $this->channel_close = true;
+                    $this->packet_buffer = '';
+                    $this->pending_replies = 0;
                 }
                 $this->packet_type = false;
-                $this->packet_buffer = '';
                 return false;
             }
             $this->packet_buffer.= $temp;
@@ -3717,6 +3775,9 @@ class SFTP extends SSH2
         }
 
         $stop = strtok(microtime(), ' ') + strtok('');
+
+        $this->_string_shift($this->packet_buffer, 4);
+        $this->pending_replies--;
 
         $this->packet_type = ord($this->_string_shift($this->packet_buffer));
 
@@ -3788,7 +3849,7 @@ class SFTP extends SSH2
     }
 
     /**
-     * Returns all errors
+     * Returns all errors on the SFTP layer
      *
      * @return array
      * @access public
@@ -3799,7 +3860,7 @@ class SFTP extends SSH2
     }
 
     /**
-     * Returns the last error
+     * Returns the last error on the SFTP layer
      *
      * @return string
      * @access public

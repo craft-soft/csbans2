@@ -1,4 +1,4 @@
-module('Dropdown - selectOnClose');
+QUnit.module('Dropdown - selectOnClose');
 
 var $ = require('jquery');
 
@@ -16,7 +16,7 @@ var options = new Options({
   selectOnClose: true
 });
 
-test('will not trigger if no results were given', function (assert) {
+QUnit.test('will not trigger if no results were given', function (assert) {
   assert.expect(0);
 
   var $element = $('<select></select>');
@@ -34,7 +34,7 @@ test('will not trigger if no results were given', function (assert) {
   container.trigger('close');
 });
 
-test('will not trigger if the results list is empty', function (assert) {
+QUnit.test('will not trigger if the results list is empty', function (assert) {
   assert.expect(1);
 
   var $element = $('<select></select>');
@@ -62,46 +62,53 @@ test('will not trigger if the results list is empty', function (assert) {
   container.trigger('close');
 });
 
-test('will not trigger if no results here highlighted', function (assert) {
-  assert.expect(2);
+QUnit.test(
+  'will not trigger if no results here highlighted',
+  function (assert) {
+    assert.expect(2);
 
-  var $element = $('<select></select>');
-  var select = new ModifiedResults($element, options, new SelectData($element));
+    var $element = $('<select></select>');
+    var select = new ModifiedResults(
+      $element,
+      options,
+      new SelectData($element)
+    );
 
-  var $dropdown = select.render();
+    var $dropdown = select.render();
 
-  var container = new MockContainer();
-  select.bind(container, $('<div></div>'));
+    var container = new MockContainer();
+    select.bind(container, $('<div></div>'));
 
-  select.on('select', function () {
-    assert.ok(false, 'The select event should not have been triggered');
-  });
+    select.on('select', function () {
+      assert.ok(false, 'The select event should not have been triggered');
+    });
 
-  select.append({
-    results: [
-      {
-        id: '1',
-        text: 'Test'
-      }
-    ]
-  });
+    select.append({
+      results: [
+        {
+          id: '1',
+          text: 'Test'
+        }
+      ]
+    });
 
-  assert.equal(
-    $dropdown.find('li').length,
-    1,
-    'There should be one result in the dropdown'
-  );
+    assert.equal(
+      $dropdown.find('li').length,
+      1,
+      'There should be one result in the dropdown'
+    );
 
-  assert.equal(
-    $.trim($dropdown.find('li').text()),
-    'Test',
-    'The result should be the same as the one we appended'
-  );
+    assert.equal(
+      $dropdown.find('li').text().trim(),
+      'Test',
+      'The result should be the same as the one we appended'
+    );
 
-  container.trigger('close');
-});
+    container.trigger('close');
+  }
+);
 
-test('will trigger if there is a highlighted result', function (assert) {
+QUnit.test('will trigger if there is a highlighted result', function (assert) {
   assert.expect(2);
 
   var $element = $('<select></select>');
@@ -134,4 +141,31 @@ test('will trigger if there is a highlighted result', function (assert) {
   $dropdown.find('li').addClass('select2-results__option--highlighted');
 
   container.trigger('close');
+});
+
+QUnit.test('does not select when disabled', function (assert) {
+  var selected = 0;
+  var select = new ModifiedResults(
+    $('<select></select>'),
+    options,
+    new SelectData($('<select></select>'))
+  );
+  var $dropdown = select.render();
+  var container = new MockContainer();
+  select.bind(container, $('<div></div>'));
+
+  select.on('select', function () {
+    selected++;
+  });
+
+  select.options.set('disabled', true);
+
+  select.append({
+    results: [{ id: '1', text: 'Test' }]
+  });
+  $dropdown.find('li').addClass('select2-results__option--highlighted');
+
+  container.trigger('close');
+
+  assert.strictEqual(selected, 0, 'No selection when disabled');
 });

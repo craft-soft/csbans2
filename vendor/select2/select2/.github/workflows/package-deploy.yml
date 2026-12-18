@@ -1,30 +1,28 @@
 name: Package Deployment
-
 on:
   push:
     branches:
       - develop
       - master
   release: ~
-
 jobs:
   deploy_github:
     name: GitHub Package Registry
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v1
-      - name: Use Node.js 8
-        uses: actions/setup-node@v1
+      - uses: actions/checkout@v7
+      - name: Use Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: 8
+          node-version: 24
           registry-url: https://npm.pkg.github.com/
-          scope: '@select2'
+          scope: "@select2"
       - name: Rename package to include private scope
-        run: "sed -i -e 's#\"name\": \"select2\"#\"name\": \"@select2/select2\"#' package.json"
+        run: 'sed -i -e ''s#"name": "select2"#"name": "@select2/select2"#'' package.json'
       - name: npm install
         run: npm install
       - name: Run linting, tests, minify
-        run: grunt
+        run: npx grunt
       - name: Deploy (release)
         if: github.event_name == 'release'
         run: npm publish
@@ -40,18 +38,19 @@ jobs:
     name: NPM
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v1
-      - name: Use Node.js 8
-        uses: actions/setup-node@v1
+      - uses: actions/checkout@v7
+      - name: Use Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: 8
-          registry-url: 'https://registry.npmjs.org'
+          node-version: 24
+          registry-url: "https://registry.npmjs.org"
       - name: npm install
         run: npm install
       - name: Run linting, tests, minify
-        run: grunt
+        run: npx grunt
       - name: Deploy (release)
-        run: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
+        run: npm publish --provenance --access public

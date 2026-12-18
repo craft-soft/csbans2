@@ -19,11 +19,17 @@ class Format
 
     const ID_HEIC = 'heic';
 
+    const ID_JP2 = 'jp2';
+
     const ID_JPEG = 'jpeg';
 
     const ID_JXL = 'jxl';
 
+    const ID_PDF = 'pdf';
+
     const ID_PNG = 'png';
+
+    const ID_TIFF = 'tiff';
 
     const ID_WBMP = 'wbmp';
 
@@ -153,6 +159,10 @@ class Format
         switch ($formatID) {
             case static::ID_JPEG:
                 return new static($formatID, 'image/jpeg', 'jpg', array('jpg', 'pjpeg', 'jfif'));
+            case static::ID_PDF:
+                return new static($formatID, 'application/pdf', $formatID);
+            case static::ID_TIFF:
+                return new static($formatID, 'image/tiff', $formatID, array('tif'));
             case static::ID_WBMP:
                 return new static($formatID, 'image/vnd.wap.wbmp', $formatID);
             default:

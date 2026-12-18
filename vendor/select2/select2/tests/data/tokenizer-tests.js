@@ -1,6 +1,6 @@
-module('Data adaptor - Tokenizer');
+QUnit.module('Data adaptor - Tokenizer');
 
-test('triggers the select event', function (assert) {
+QUnit.test('triggers the select event', function (assert) {
   assert.expect(2);
 
   var SelectData = require('select2/data/select');
@@ -35,14 +35,17 @@ test('triggers the select event', function (assert) {
     assert.ok(true, 'The select event should be triggered');
   });
 
-  data.query({
-    term: 'first,second'
-  }, function () {
-    assert.ok(true, 'The callback should have succeeded');
-  });
+  data.query(
+    {
+      term: 'first,second'
+    },
+    function () {
+      assert.ok(true, 'The callback should have succeeded');
+    }
+  );
 });
 
-test('createTag can return null', function (assert) {
+QUnit.test('createTag can return null', function (assert) {
   assert.expect(3);
 
   var SelectData = require('select2/data/select');
@@ -84,14 +87,17 @@ test('createTag can return null', function (assert) {
     }
   });
 
-  data.query({
-    term: 'first,second'
-  }, function () {
-    assert.ok(true, 'The callback should have succeeded');
-  });
+  data.query(
+    {
+      term: 'first,second'
+    },
+    function () {
+      assert.ok(true, 'The callback should have succeeded');
+    }
+  );
 });
 
-test('createTag returning null does not cut the term', function (assert) {
+QUnit.test('createTag returning null does not cut the term', function (assert) {
   assert.expect(4);
 
   var SelectData = require('select2/data/select');
@@ -163,14 +169,17 @@ test('createTag returning null does not cut the term', function (assert) {
     );
   });
 
-  data.query({
-    term: '"first, second",abc'
-  }, function () {
-    assert.ok(true, 'The callback should have succeeded');
-  });
+  data.query(
+    {
+      term: '"first, second",abc'
+    },
+    function () {
+      assert.ok(true, 'The callback should have succeeded');
+    }
+  );
 });
 
-test('works with multiple tokens given', function (assert) {
+QUnit.test('works with multiple tokens given', function (assert) {
   assert.expect(4);
 
   var SelectData = require('select2/data/select');
@@ -205,11 +214,14 @@ test('works with multiple tokens given', function (assert) {
     assert.ok(true, 'The select event should be triggered');
   });
 
-  data.query({
-    term: 'first,second,third'
-  }, function () {
-    assert.ok(true, 'The callback should have succeeded');
-  });
+  data.query(
+    {
+      term: 'first,second,third'
+    },
+    function () {
+      assert.ok(true, 'The callback should have succeeded');
+    }
+  );
 
   assert.equal(
     $select.children('option').length,

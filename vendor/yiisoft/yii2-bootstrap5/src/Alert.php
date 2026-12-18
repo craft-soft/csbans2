@@ -1,8 +1,9 @@
 <?php
+
 /**
- * @link http://www.yiiframework.com/
+ * @link https://www.yiiframework.com/
  * @copyright Copyright (c) 2008 Yii Software LLC
- * @license http://www.yiiframework.com/license/
+ * @license https://www.yiiframework.com/license/
  */
 
 declare(strict_types=1);
@@ -10,6 +11,7 @@ declare(strict_types=1);
 namespace yii\bootstrap5;
 
 use Yii;
+use yii\base\InvalidConfigException;
 use yii\helpers\ArrayHelper;
 
 /**
@@ -68,9 +70,11 @@ class Alert extends Widget
      */
     public $closeButton = [];
 
-
     /**
-     * {@inheritdoc}
+     * Initializes the widget.
+     * If you override this method, make sure you call the parent implementation first.
+     * @throws InvalidConfigException
+     * @return void
      */
     public function init()
     {
@@ -78,18 +82,19 @@ class Alert extends Widget
 
         $this->initOptions();
 
+        ob_start();
         echo Html::beginTag('div', $this->options) . "\n";
     }
 
-    /**
-     * {@inheritdoc}
-     */
-    public function run()
+    public function run(): string
     {
-        echo "\n" . $this->renderBodyEnd();
-        echo "\n" . Html::endTag('div');
+        $content = ob_get_clean();
+        $content .= "\n" . $this->renderBodyEnd();
+        $content .= "\n" . Html::endTag('div');
 
         $this->registerPlugin('alert');
+
+        return $content;
     }
 
     /**
@@ -105,7 +110,7 @@ class Alert extends Widget
      * Renders the close button.
      * @return string|null the rendering result
      */
-    protected function renderCloseButton()
+    protected function renderCloseButton(): ?string
     {
         if (($closeButton = $this->closeButton) !== false) {
             $tag = ArrayHelper::remove($closeButton, 'tag', 'button');
@@ -124,18 +129,28 @@ class Alert extends Widget
      * Initializes the widget options.
      * This method sets the default values for various options.
      */
-    protected function initOptions()
+    protected function initOptions(): void
     {
-        Html::addCssClass($this->options, ['widget' => 'alert']);
+        Html::addCssClass($this->options, [
+            'widget' => 'alert',
+        ]);
 
         if ($this->closeButton !== false) {
             $this->closeButton = array_merge([
-                'class' => ['widget' => 'btn-close'],
-                'data' => ['bs-dismiss' => 'alert'],
-                'aria' => ['label' => Yii::t('yii/bootstrap5', 'Close')]
+                'class' => [
+                    'widget' => 'btn-close',
+                ],
+                'data' => [
+                    'bs-dismiss' => 'alert',
+                ],
+                'aria' => [
+                    'label' => Yii::t('yii/bootstrap5', 'Close'),
+                ],
             ], $this->closeButton);
 
-            Html::addCssClass($this->options, ['toggle' => 'alert-dismissible']);
+            Html::addCssClass($this->options, [
+                'toggle' => 'alert-dismissible',
+            ]);
         }
         if (!isset($this->options['role'])) {
             $this->options['role'] = 'alert';

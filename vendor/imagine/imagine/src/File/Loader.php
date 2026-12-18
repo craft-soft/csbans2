@@ -9,7 +9,9 @@
 namespace Imagine\File;
 
 use Imagine\Exception\InvalidArgumentException;
+use Imagine\Exception\NotFoundException;
 use Imagine\Exception\RuntimeException;
+use Imagine\Utils\StreamWrapper;
 
 /**
  * Default implementation of Imagine\File\LoaderInterface.
@@ -56,7 +58,8 @@ class Loader implements LoaderInterface
      *
      * @param string|mixed $path the file path (or an object whose string representation is the file path)
      *
-     * @throws \Imagine\Exception\InvalidArgumentException throws an InvalidArgumentException is $path is an empty string, or is not an object that has a __toString method
+     * @throws \Imagine\Exception\NotFoundException if $path is a local file that does not exist
+     * @throws \Imagine\Exception\InvalidArgumentException if $path is an empty string, is an object that does not have a __toString method, or is a local file that is not readable
      */
     public function __construct($path)
     {
@@ -157,11 +160,12 @@ class Loader implements LoaderInterface
      * Check that the file exists and it's readable.
      *
      * @throws \Imagine\Exception\InvalidArgumentException
+     * @throws \Imagine\Exception\NotFoundException
      */
     protected function checkLocalFile()
     {
         if (!is_file($this->path)) {
-            throw new InvalidArgumentException(sprintf('File %s does not exist.', $this->path));
+            throw new NotFoundException(sprintf('File %s does not exist.', $this->path));
         }
         if (!is_readable($this->path)) {
             throw new InvalidArgumentException(sprintf('File %s is not readable.', $this->path));
@@ -179,10 +183,47 @@ class Loader implements LoaderInterface
     protected function readRemoteFile()
     {
         if ($this->isCurlSupported()) {
-            return $this->readRemoteFileWithCurl();
+            return $this->isStreamWrapperRequired() ? $this->readFileWithStreamWrapper() : $this->readRemoteFileWithCurl();
         }
 
         return $this->readRemoteFileWithFileGetContents();
+    }
+
+    /**
+     * Check if the file can be read with a PHP stream wrapper but not with cURL.
+     *
+     * @return bool
+     */
+    protected function isStreamWrapperRequired()
+    {
+        $scheme = StreamWrapper::getScheme($this->path);
+        if ($scheme === '') {
+            return false;
+        }
+        $curlVersion = curl_version();
+
+        return isset($curlVersion['protocols']) && is_array($curlVersion['protocols']) && !in_array($scheme, $curlVersion['protocols'], true);
+    }
+
+    /**
+     * Read a file using a PHP stream wrapper.
+     *
+     * @throws \Imagine\Exception\InvalidArgumentException
+     * @throws \Imagine\Exception\NotFoundException
+     *
+     * @return string
+     */
+    protected function readFileWithStreamWrapper()
+    {
+        $data = @file_get_contents($this->path);
+        if ($data === false) {
+            if (!@file_exists($this->path)) {
+                throw new NotFoundException(sprintf('File %s does not exist.', $this->path));
+            }
+            throw new InvalidArgumentException(sprintf('Failed to read from file %s.', $this->path));
+        }
+
+        return $data;
     }
 
     /**
@@ -212,6 +253,7 @@ class Loader implements LoaderInterface
      * Read a remote file using the cURL extension.
      *
      * @throws \Imagine\Exception\InvalidArgumentException
+     * @throws \Imagine\Exception\NotFoundException
      *
      * @return string
      */
@@ -233,13 +275,19 @@ class Loader implements LoaderInterface
                 $errorMessage = 'curl_exec() failed.';
             }
             $errorCode = curl_errno($curl);
-            curl_close($curl);
+            if (PHP_VERSION_ID < 80000) {
+                curl_close($curl);
+            }
+
             throw new RuntimeException($errorMessage, $errorCode);
         }
         $responseInfo = curl_getinfo($curl);
-        curl_close($curl);
+        if (PHP_VERSION_ID < 80000) {
+            curl_close($curl);
+        }
+
         if ($responseInfo['http_code'] == 404) {
-            throw new InvalidArgumentException(sprintf('File %s does not exist.', $this->path));
+            throw new NotFoundException(sprintf('File %s does not exist.', $this->path));
         }
         if ($responseInfo['http_code'] < 200 || $responseInfo['http_code'] >= 300) {
             throw new InvalidArgumentException(sprintf('Failed to download "%s": %s', $this->path, $responseInfo['http_code']));

@@ -20,7 +20,7 @@ use Imagine\Image\Palette\Color\ColorInterface;
  */
 interface ImagineInterface extends ClassFactoryAwareInterface
 {
-    const VERSION = '1.3.5';
+    const VERSION = '1.6.1';
 
     /**
      * Creates a new empty image with an optional background color.
@@ -33,14 +33,16 @@ interface ImagineInterface extends ClassFactoryAwareInterface
      *
      * @return \Imagine\Image\ImageInterface
      */
-    public function create(BoxInterface $size, ColorInterface $color = null);
+    public function create(BoxInterface $size, ?ColorInterface $color = null);
 
     /**
      * Opens an existing image from $path.
      *
      * @param string|\Imagine\File\LoaderInterface|mixed $path the file path, a LoaderInterface instance, or an object whose string representation is the image path
      *
-     * @throws \Imagine\Exception\RuntimeException
+     * @throws \Imagine\Exception\NotFoundException if the file does not exist
+     * @throws \Imagine\Exception\InvalidArgumentException if $path is not valid, or if the file can not be read
+     * @throws \Imagine\Exception\RuntimeException if the image can not be loaded
      *
      * @return \Imagine\Image\ImageInterface
      */
@@ -62,7 +64,8 @@ interface ImagineInterface extends ClassFactoryAwareInterface
      *
      * @param resource $resource
      *
-     * @throws \Imagine\Exception\RuntimeException
+     * @throws \Imagine\Exception\InvalidArgumentException if $resource is not a stream resource, or if it can not be read
+     * @throws \Imagine\Exception\RuntimeException if the image can not be loaded
      *
      * @return \Imagine\Image\ImageInterface
      */
@@ -77,7 +80,7 @@ interface ImagineInterface extends ClassFactoryAwareInterface
      * @param int $size
      * @param \Imagine\Image\Palette\Color\ColorInterface $color
      *
-     * @return \Imagine\Image\FontInterface
+     * @return \Imagine\Image\AbstractFont
      */
     public function font($file, $size, ColorInterface $color);
 

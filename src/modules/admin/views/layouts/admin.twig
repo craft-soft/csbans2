@@ -4,7 +4,7 @@ License: GNU LGPL 2 only, see file LICENSE
 #}
 {{ use('lo/modules/noty/Wrapper') }}
 {{ use('app/widgets/loading/Loading') }}
-{{ void(this.beginPage()) }}
+{{ begin_page() }}
 <!DOCTYPE html>
 <html lang="{{ app.language }}">
 <head>
@@ -14,11 +14,11 @@ License: GNU LGPL 2 only, see file LICENSE
     </title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     {{ void(this.registerCsrfMetaTags()) }}
-    {{ void(this.head()) }}
+    {{ head() }}
 </head>
 
 <body class="layout-fixed sidebar-expand-lg bg-body-tertiary layout-fixed">
-{{ void(this.beginBody()) }}
+{{ begin_body() }}
     <div class="app-wrapper">
         <nav class="app-header navbar navbar-expand bg-body">
             <div class="container-fluid">
@@ -166,7 +166,7 @@ License: GNU LGPL 2 only, see file LICENSE
         },
     }) }}
 {{ loading_widget() }}
-{{ void(this.endBody()) }}
+{{ end_body() }}
 </body>
 </html>
-{{ void(this.endPage()) }}
+{{ end_page() }}

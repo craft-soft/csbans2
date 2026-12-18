@@ -1,44 +1,63 @@
 name: CI
-
 on: [push, pull_request]
-
 jobs:
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+      - run: uv run mkdocs build --strict
+        env:
+          MKDOCS_GIT_COMMITTERS_APIKEY: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
   linting:
     name: Linting
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v1
-      - name: Use Node.js 8
-        uses: actions/setup-node@v1
+      - uses: actions/checkout@v7
+      - name: Use Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: 8
+          node-version: 24
       - name: npm install
         run: npm install
       - name: Run linting
-        run: grunt compile lint
+        run: npx grunt compile lint
   tests:
     name: Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v1
-      - name: Use Node.js 8
-        uses: actions/setup-node@v1
+      - run: sudo apt update
+      - run: sudo apt install -y chromium-browser
+      - uses: actions/checkout@v7
+      - name: Use Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: 8
+          node-version: 24
       - name: npm install
         run: npm install
       - name: Run tests
-        run: grunt compile test
+        env:
+          PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "1"
+          PUPPETEER_EXECUTABLE_PATH: "/usr/bin/chromium-browser"
+        run: npx grunt compile test
   minification:
     name: Minification
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v1
-      - name: Use Node.js 8
-        uses: actions/setup-node@v1
+      - uses: actions/checkout@v7
+      - name: Use Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: 8
+          node-version: 24
       - name: npm install
         run: npm install
       - name: Run minification
-        run: grunt compile minify
+        run: npx grunt compile minify

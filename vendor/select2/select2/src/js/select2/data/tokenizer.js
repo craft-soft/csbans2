@@ -1,7 +1,5 @@
-define([
-  'jquery'
-], function ($) {
-  function Tokenizer (decorated, $element, options) {
+define(['jquery'], function ($) {
+  function Tokenizer(decorated, $element, options) {
     var tokenizer = options.get('tokenizer');
 
     if (tokenizer !== undefined) {
@@ -14,14 +12,16 @@ define([
   Tokenizer.prototype.bind = function (decorated, container, $container) {
     decorated.call(this, container, $container);
 
-    this.$search =  container.dropdown.$search || container.selection.$search ||
+    this.$search =
+      container.dropdown.$search ||
+      container.selection.$search ||
       $container.find('.select2-search__field');
   };
 
   Tokenizer.prototype.query = function (decorated, params, callback) {
     var self = this;
 
-    function createAndSelect (data) {
+    function createAndSelect(data) {
       // Normalize the data object so we can use it for checks
       var item = self._normalizeItem(data);
 
@@ -34,7 +34,7 @@ define([
       // If an existing option wasn't found for it, create the option
       if (!$existingOptions.length) {
         var $option = self.option(item);
-        $option.attr('data-select2-tag', true);
+        $option[0].setAttribute('data-select2-tag', true);
 
         self._removeOldTags();
         self.addOptions([$option]);
@@ -44,7 +44,7 @@ define([
       select(item);
     }
 
-    function select (data) {
+    function select(data) {
       self.trigger('select', {
         data: data
       });
@@ -72,17 +72,19 @@ define([
     var term = params.term;
     var i = 0;
 
-    var createTag = this.createTag || function (params) {
-      return {
-        id: params.term,
-        text: params.term
+    var createTag =
+      this.createTag ||
+      function (params) {
+        return {
+          id: params.term,
+          text: params.term
+        };
       };
-    };
 
     while (i < term.length) {
       var termChar = term[i];
 
-      if ($.inArray(termChar, separators) === -1) {
+      if (separators.indexOf(termChar) === -1) {
         i++;
 
         continue;

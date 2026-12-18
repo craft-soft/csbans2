@@ -14,8 +14,8 @@ define(function () {
     inputTooShort: function (args) {
       var remainingChars = args.minimum - args.input.length;
 
-      var message = 'Gelieve ' + remainingChars +
-        ' of meer karakters in te voeren';
+      var message =
+        'Gelieve ' + remainingChars + ' of meer karakters in te voeren';
 
       return message;
     },
@@ -34,7 +34,7 @@ define(function () {
       return message;
     },
     noResults: function () {
-      return 'Geen resultaten gevonden…';
+      return 'Geen resultaten gevonden';
     },
     searching: function () {
       return 'Zoeken…';

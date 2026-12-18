@@ -1,8 +1,9 @@
 <?php
+
 /**
- * @link http://www.yiiframework.com/
+ * @link https://www.yiiframework.com/
  * @copyright Copyright (c) 2008 Yii Software LLC
- * @license http://www.yiiframework.com/license/
+ * @license https://www.yiiframework.com/license/
  */
 
 declare(strict_types=1);
@@ -45,24 +46,23 @@ class Button extends Widget
      * Initializes the widget.
      * If you override this method, make sure you call the parent implementation first.
      * @throws InvalidConfigException
+     * @return void
      */
     public function init()
     {
         parent::init();
-        $this->clientOptions = [];
-        Html::addCssClass($this->options, ['widget' => 'btn']);
+        Html::addCssClass($this->options, [
+            'widget' => 'btn',
+        ]);
     }
 
-    /**
-     * {@inheritdoc}
-     * @return string
-     */
     public function run(): string
     {
+        $this->registerPlugin('button');
         return Html::tag(
             $this->tagName,
             $this->encodeLabel ? Html::encode($this->label) : $this->label,
-            $this->options
+            $this->options,
         );
     }
 }

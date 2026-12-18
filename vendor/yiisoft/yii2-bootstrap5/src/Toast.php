@@ -1,8 +1,9 @@
 <?php
+
 /**
- * @link http://www.yiiframework.com/
+ * @link https://www.yiiframework.com/
  * @copyright Copyright (c) 2008 Yii Software LLC
- * @license http://www.yiiframework.com/license/
+ * @license https://www.yiiframework.com/license/
  */
 
 declare(strict_types=1);
@@ -13,6 +14,7 @@ use DateInterval;
 use DateTime;
 use DateTimeInterface;
 use Yii;
+use yii\base\InvalidConfigException;
 use yii\helpers\ArrayHelper;
 
 /**
@@ -108,9 +110,11 @@ class Toast extends Widget
      */
     public $bodyOptions = [];
 
-
     /**
-     * {@inheritdoc}
+     * Initializes the widget.
+     * If you override this method, make sure you call the parent implementation first.
+     * @throws InvalidConfigException
+     * @return void
      */
     public function init()
     {
@@ -118,20 +122,22 @@ class Toast extends Widget
 
         $this->initOptions();
 
+        ob_start();
+
         echo Html::beginTag('div', $this->options) . "\n";
         echo $this->renderHeader() . "\n";
         echo $this->renderBodyBegin() . "\n";
     }
 
-    /**
-     * {@inheritdoc}
-     */
-    public function run()
+    public function run(): string
     {
-        echo "\n" . $this->renderBodyEnd();
-        echo "\n" . Html::endTag('div');
+        $content = ob_get_clean();
+        $content .= "\n" . $this->renderBodyEnd();
+        $content .= "\n" . Html::endTag('div');
 
         $this->registerPlugin('toast');
+
+        return $content;
     }
 
     /**
@@ -142,18 +148,24 @@ class Toast extends Widget
     {
         $button = $this->renderCloseButton();
         $tag = ArrayHelper::remove($this->titleOptions, 'tag', 'strong');
-        Html::addCssClass($this->titleOptions, ['widget' => 'me-auto']);
+        Html::addCssClass($this->titleOptions, [
+            'widget' => 'me-auto',
+        ]);
         $title = Html::tag($tag, $this->title === null ? '' : $this->title, $this->titleOptions);
 
         if ($this->dateTime !== false) {
             $tag = ArrayHelper::remove($this->dateTimeOptions, 'tag', 'small');
-            Html::addCssClass($this->dateTimeOptions, ['widget' => 'text-muted']);
+            Html::addCssClass($this->dateTimeOptions, [
+                'widget' => 'text-muted',
+            ]);
             $title .= "\n" . Html::tag($tag, Yii::$app->formatter->asRelativeTime($this->dateTime), $this->dateTimeOptions);
         }
 
         $title .= "\n" . $button;
 
-        Html::addCssClass($this->headerOptions, ['widget' => 'toast-header']);
+        Html::addCssClass($this->headerOptions, [
+            'widget' => 'toast-header',
+        ]);
 
         return Html::tag('div', "\n" . $title . "\n", $this->headerOptions);
     }
@@ -164,7 +176,9 @@ class Toast extends Widget
      */
     protected function renderBodyBegin(): string
     {
-        Html::addCssClass($this->bodyOptions, ['widget' => 'toast-body']);
+        Html::addCssClass($this->bodyOptions, [
+            'widget' => 'toast-body',
+        ]);
 
         return Html::beginTag('div', $this->bodyOptions);
     }
@@ -182,7 +196,7 @@ class Toast extends Widget
      * Renders the close button.
      * @return string|null the rendering result
      */
-    protected function renderCloseButton()
+    protected function renderCloseButton(): ?string
     {
         if (($closeButton = $this->closeButton) !== false) {
             $tag = ArrayHelper::remove($closeButton, 'tag', 'button');
@@ -201,15 +215,23 @@ class Toast extends Widget
      * Initializes the widget options.
      * This method sets the default values for various options.
      */
-    protected function initOptions()
+    protected function initOptions(): void
     {
-        Html::addCssClass($this->options, ['widget' => 'toast']);
+        Html::addCssClass($this->options, [
+            'widget' => 'toast',
+        ]);
 
         if ($this->closeButton !== false) {
             $this->closeButton = array_merge([
-                'class' => ['widget' => 'btn-close'],
-                'data' => ['bs-dismiss' => 'toast'],
-                'aria' => ['label' => Yii::t('yii/bootstrap5', 'Close')]
+                'class' => [
+                    'widget' => 'btn-close',
+                ],
+                'data' => [
+                    'bs-dismiss' => 'toast',
+                ],
+                'aria' => [
+                    'label' => Yii::t('yii/bootstrap5', 'Close'),
+                ],
             ], $this->closeButton);
         }
 

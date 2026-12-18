@@ -1,4 +1,5 @@
 <?php
+
 /**
  * @link https://www.yiiframework.com/
  * @copyright Copyright (c) 2008 Yii Software LLC
@@ -9,12 +10,16 @@ namespace yii\httpclient;
 
 use yii\web\Cookie;
 use yii\web\HeaderCollection;
+use yii\web\CookieCollection;
 
 /**
  * Response represents HTTP request response.
  *
  * @property-read bool $isOk Whether response is OK.
- * @property-read string $statusCode Status code.
+ * @property-read string|null $statusCode Status code.
+ * @property-read CookieCollection $cookies The cookie collection.
+ * @property-write CookieCollection|array<Cookie>|array<array<string, mixed>> $cookies Cookie collection
+ * or cookies list.
  *
  * @author Paul Klimov <klimov.paul@gmail.com>
  * @since 2.0
@@ -55,7 +60,7 @@ class Response extends Message
     /**
      * Returns status code.
      * @throws Exception on failure.
-     * @return string status code.
+     * @return string|null status code.
      */
     public function getStatusCode()
     {
@@ -69,13 +74,14 @@ class Response extends Message
     }
 
     /**
-     * Checks if response status code is OK (status code = 20x)
+     * Checks if response status code is OK (status code = 2xx)
      * @return bool whether response is OK.
      * @throws Exception
      */
     public function getIsOk()
     {
-        return strncmp('20', $this->getStatusCode(), 2) === 0;
+        $statusCode = (int)$this->getStatusCode();
+        return $statusCode >= 200 && $statusCode < 300;
     }
 
     /**

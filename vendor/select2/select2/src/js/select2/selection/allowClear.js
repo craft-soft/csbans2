@@ -1,9 +1,5 @@
-define([
-  'jquery',
-  '../keys',
-  '../utils'
-], function ($, KEYS, Utils) {
-  function AllowClear () { }
+define(['jquery', '../keys', '../utils'], function ($, KEYS, Utils) {
+  function AllowClear() {}
 
   AllowClear.prototype.bind = function (decorated, container, $container) {
     var self = this;
@@ -14,15 +10,18 @@ define([
       if (this.options.get('debug') && window.console && console.error) {
         console.error(
           'Select2: The `allowClear` option should be used in combination ' +
-          'with the `placeholder` option.'
+            'with the `placeholder` option.'
         );
       }
     }
 
-    this.$selection.on('mousedown', '.select2-selection__clear',
+    this.$selection.on(
+      'mousedown',
+      '.select2-selection__clear',
       function (evt) {
         self._handleClear(evt);
-    });
+      }
+    );
 
     container.on('keypress', function (evt) {
       self._handleKeyboardClear(evt, container);
@@ -92,21 +91,36 @@ define([
   AllowClear.prototype.update = function (decorated, data) {
     decorated.call(this, data);
 
-    if (this.$selection.find('.select2-selection__placeholder').length > 0 ||
-        data.length === 0) {
+    this.$selection.find('.select2-selection__clear').remove();
+    this.$selection[0].classList.remove('select2-selection--clearable');
+
+    if (
+      this.$selection.find('.select2-selection__placeholder').length > 0 ||
+      data.length === 0
+    ) {
       return;
+    }
+
+    var rendered = this.$selection.find('.select2-selection__rendered')[0];
+    var selectionId = null;
+    if (rendered != null) {
+      selectionId = rendered.getAttribute('id');
     }
 
     var removeAll = this.options.get('translations').get('removeAllItems');
 
     var $remove = $(
-      '<span class="select2-selection__clear" title="' + removeAll() +'">' +
-        '&times;' +
-      '</span>'
+      '<button type="button" class="select2-selection__clear" tabindex="-1">' +
+        '<span aria-hidden="true">&times;</span>' +
+        '</button>'
     );
+    $remove[0].setAttribute('title', removeAll());
+    $remove[0].setAttribute('aria-label', removeAll());
+    $remove[0].setAttribute('aria-describedby', selectionId);
     Utils.StoreData($remove[0], 'data', data);
 
-    this.$selection.find('.select2-selection__rendered').prepend($remove);
+    this.$selection.prepend($remove);
+    this.$selection[0].classList.add('select2-selection--clearable');
   };
 
   return AllowClear;

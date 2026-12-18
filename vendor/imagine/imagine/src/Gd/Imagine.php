@@ -55,11 +55,12 @@ class Imagine extends AbstractImagine implements InfoProvider
      *
      * @see \Imagine\Image\ImagineInterface::create()
      */
-    public function create(BoxInterface $size, ColorInterface $color = null)
+    public function create(BoxInterface $size, ?ColorInterface $color = null)
     {
         $width = $size->getWidth();
         $height = $size->getHeight();
 
+        static::getDriverInfo()->requireMemoryForImage($width, $height);
         $resource = imagecreatetruecolor($width, $height);
 
         if ($resource === false) {
@@ -181,7 +182,9 @@ class Imagine extends AbstractImagine implements InfoProvider
 
                 imagecopy($truecolor, $resource, 0, 0, 0, 0, $width, $height);
 
-                imagedestroy($resource);
+                if (PHP_VERSION_ID < 80500) {
+                    imagedestroy($resource);
+                }
                 $resource = $truecolor;
             }
         }
@@ -229,21 +232,57 @@ class Imagine extends AbstractImagine implements InfoProvider
     }
 
     /**
-     * Create an image resource starting from its raw daa.
+     * Create an image resource starting from its raw data.
      *
      * @param string $string
+     *
+     * @throws \Imagine\Exception\RuntimeException if there's surely not enough memory
      *
      * @return resource|\GdImage|false
      */
     private function createImageFromString(&$string)
     {
-        return ErrorHandling::ignoring(-1, function () use (&$string) {
+        $size = ErrorHandling::ignoring(-1, function () use (&$string) {
+            return getimagesizefromstring($string);
+        });
+        if (is_array($size) && $size[0] > 0 && $size[1] > 0) {
+            static::getDriverInfo()->requireMemoryForImage($size[0], $size[1]);
+        }
+
+        return ErrorHandling::ignoring(-1, function () use (&$string, $size) {
             //  imagecreatefromstring() does not support webp images before PHP 7.3.0
             if (PHP_VERSION_ID < 70300 && function_exists('imagecreatefromwebp') && $this->isWebP($string)) {
                 return imagecreatefromwebp('data:image/webp;base64,' . base64_encode($string));
             }
+            // imagecreatefromstring() does not support XBM images
+            if (is_array($size) && $size[2] === IMAGETYPE_XBM && function_exists('imagecreatefromxbm')) {
+                return $this->createImageFromXbm($string);
+            }
 
             return imagecreatefromstring($string);
         });
+    }
+
+    /**
+     * @param string $string
+     *
+     * @return resource|\GdImage|false
+     */
+    private function createImageFromXbm(&$string)
+    {
+        // imagecreatefromxbm() can only read local files (it doesn't support the data: URIs, for example)
+        $filename = tempnam(sys_get_temp_dir(), 'imagine');
+        if ($filename === false) {
+            return false;
+        }
+        try {
+            if (file_put_contents($filename, $string) === false) {
+                return false;
+            }
+
+            return imagecreatefromxbm($filename);
+        } finally {
+            unlink($filename);
+        }
     }
 }

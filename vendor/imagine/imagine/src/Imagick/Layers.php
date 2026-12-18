@@ -13,6 +13,7 @@ namespace Imagine\Imagick;
 
 use Imagine\Driver\InfoProvider;
 use Imagine\Exception\InvalidArgumentException;
+use Imagine\Exception\NotSupportedException;
 use Imagine\Exception\OutOfBoundsException;
 use Imagine\Exception\RuntimeException;
 use Imagine\Factory\ClassFactoryInterface;
@@ -23,6 +24,20 @@ use Imagine\Image\Palette\PaletteInterface;
 
 class Layers extends AbstractLayers implements InfoProvider
 {
+    /**
+     * The first ImageMagick 6 version that can save animated WebP images.
+     *
+     * @var string
+     */
+    const ANIMATED_WEBP_MIN_VERSION_6 = '6.9.10-85';
+
+    /**
+     * The first ImageMagick 7 version that can save animated WebP images.
+     *
+     * @var string
+     */
+    const ANIMATED_WEBP_MIN_VERSION_7 = '7.0.8-68';
+
     /**
      * @var \Imagine\Imagick\Image
      */
@@ -85,6 +100,49 @@ class Layers extends AbstractLayers implements InfoProvider
     }
 
     /**
+     * Older ImageMagick versions save only one image in a WebP file (they would create one file for every frame).
+     *
+     * @param string $engineVersion
+     *
+     * @return bool
+     */
+    private static function isAnimatedWebpSupportedBy($engineVersion)
+    {
+        $matches = null;
+        if (!preg_match('/^\d+\.\d+\.\d+(-\d+)?/', (string) $engineVersion, $matches)) {
+            return true;
+        }
+        $minVersion = version_compare($matches[0], '7') < 0 ? self::ANIMATED_WEBP_MIN_VERSION_6 : self::ANIMATED_WEBP_MIN_VERSION_7;
+
+        return version_compare($matches[0], $minVersion) >= 0;
+    }
+
+    /**
+     * Recent ImageMagick versions too save only one image in a WebP file if they are compiled without the WebP mux library: we can't detect it from the version.
+     *
+     * @return bool
+     */
+    private static function canCreateAnimatedWebp()
+    {
+        static $result;
+        if ($result === null) {
+            try {
+                $imagick = new \Imagick();
+                foreach (array('red', 'blue') as $color) {
+                    $imagick->newImage(1, 1, new \ImagickPixel($color), 'webp');
+                }
+                $imagick->setFormat('webp');
+                $result = substr_count($imagick->getImagesBlob(), 'ANMF') === 2;
+                $imagick->clear();
+            } catch (\ImagickException $e) {
+                $result = false;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * {@inheritdoc}
      *
      * @see \Imagine\Image\LayersInterface::animate()
@@ -92,8 +150,17 @@ class Layers extends AbstractLayers implements InfoProvider
     public function animate($format, $delay, $loops)
     {
         $formatInfo = Format::get($format);
-        if ($formatInfo === null || $formatInfo->getID() !== Format::ID_GIF) {
-            throw new InvalidArgumentException('Animated picture is currently only supported on gif');
+        if ($formatInfo === null || !in_array($formatInfo->getID(), array(Format::ID_GIF, Format::ID_WEBP))) {
+            throw new InvalidArgumentException('Animated picture is currently only supported on gif and webp');
+        }
+        if ($formatInfo->getID() === Format::ID_WEBP) {
+            $engineVersion = static::getDriverInfo()->getEngineVersion(true);
+            if (!self::isAnimatedWebpSupportedBy($engineVersion)) {
+                throw new NotSupportedException(sprintf('Animated webp pictures require ImageMagick version %s or higher (or %s or higher for ImageMagick 7), %s provided', self::ANIMATED_WEBP_MIN_VERSION_6, self::ANIMATED_WEBP_MIN_VERSION_7, $engineVersion));
+            }
+            if (!self::canCreateAnimatedWebp()) {
+                throw new NotSupportedException('ImageMagick can\'t create animated webp pictures (it may have been compiled without the WebP mux library)');
+            }
         }
 
         if (!is_int($loops) || $loops < 0) {
@@ -107,7 +174,7 @@ class Layers extends AbstractLayers implements InfoProvider
         try {
             foreach ($this as $offset => $layer) {
                 $this->resource->setIteratorIndex($offset);
-                $this->resource->setFormat(Format::ID_GIF);
+                $this->resource->setFormat($formatInfo->getID());
 
                 if ($delay !== null) {
                     $layer->getImagick()->setImageDelay($delay / 10);

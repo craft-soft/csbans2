@@ -1,8 +1,9 @@
 <?php
+
 /**
- * @link http://www.yiiframework.com/
+ * @link https://www.yiiframework.com/
  * @copyright Copyright (c) 2008 Yii Software LLC
- * @license http://www.yiiframework.com/license/
+ * @license https://www.yiiframework.com/license/
  */
 
 declare(strict_types=1);
@@ -114,19 +115,22 @@ class Progress extends Widget
      */
     public $bars;
 
-
     /**
-     * {@inheritdoc}
+     * Initializes the widget.
+     * If you override this method, make sure you call the parent implementation first.
+     * @throws InvalidConfigException
+     * @return void
      */
     public function init()
     {
         parent::init();
 
-        Html::addCssClass($this->options, ['widget' => 'progress']);
+        Html::addCssClass($this->options, [
+            'widget' => 'progress',
+        ]);
     }
 
     /**
-     * {@inheritdoc}
      * @throws InvalidConfigException
      */
     public function run(): string
@@ -147,7 +151,11 @@ class Progress extends Widget
         $out = Html::beginTag('div', $this->options) . "\n";
         if (empty($this->bars)) {
             $this->bars = [
-                ['label' => $this->label, 'percent' => $this->percent, 'options' => $this->barOptions],
+                [
+                    'label' => $this->label,
+                    'percent' => $this->percent,
+                    'options' => $this->barOptions,
+                ],
             ];
         }
         $bars = [];
@@ -181,10 +189,14 @@ class Progress extends Widget
                 'valuenow' => $percent,
                 'valuemin' => 0,
                 'valuemax' => 100,
-            ]
+            ],
         ]);
-        Html::addCssClass($options, ['widget' => 'progress-bar']);
-        Html::addCssStyle($options, ['width' => $percent . '%'], true);
+        Html::addCssClass($options, [
+            'widget' => 'progress-bar',
+        ]);
+        Html::addCssStyle($options, [
+            'width' => $percent . '%',
+        ], true);
 
         return Html::tag('div', $label, $options);
     }

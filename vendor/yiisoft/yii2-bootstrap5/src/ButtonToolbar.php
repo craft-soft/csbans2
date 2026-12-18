@@ -1,8 +1,9 @@
 <?php
+
 /**
- * @link http://www.yiiframework.com/
+ * @link https://www.yiiframework.com/
  * @copyright Copyright (c) 2008 Yii Software LLC
- * @license http://www.yiiframework.com/license/
+ * @license https://www.yiiframework.com/license/
  */
 
 declare(strict_types=1);
@@ -10,6 +11,7 @@ declare(strict_types=1);
 namespace yii\bootstrap5;
 
 use Throwable;
+use yii\base\InvalidConfigException;
 
 /**
  * ButtonToolbar Combines sets of button groups into button toolbars for more complex components.
@@ -66,22 +68,24 @@ class ButtonToolbar extends Widget
      */
     public $buttonGroups = [];
 
-
     /**
-     * {@inheritdoc}
+     * Initializes the widget.
+     * If you override this method, make sure you call the parent implementation first.
+     * @throws InvalidConfigException
+     * @return void
      */
     public function init()
     {
         parent::init();
-        Html::addCssClass($this->options, ['widget' => 'btn-toolbar']);
+        Html::addCssClass($this->options, [
+            'widget' => 'btn-toolbar',
+        ]);
         if (!isset($this->options['role'])) {
             $this->options['role'] = 'toolbar';
         }
     }
 
     /**
-     * {@inheritdoc}
-     * @return string
      * @throws Throwable
      */
     public function run(): string

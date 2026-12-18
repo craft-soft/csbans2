@@ -1,15 +1,15 @@
-module('Decorators');
+QUnit.module('Decorators');
 
 var Utils = require('select2/utils');
 
-test('overridden - method', function (assert) {
-  function BaseClass () {}
+QUnit.test('overridden - method', function (assert) {
+  function BaseClass() {}
 
   BaseClass.prototype.hello = function () {
     return 'A';
   };
 
-  function DecoratorClass () {}
+  function DecoratorClass() {}
 
   DecoratorClass.prototype.hello = function () {
     return 'B';
@@ -22,8 +22,8 @@ test('overridden - method', function (assert) {
   assert.strictEqual(inst.hello(), 'B');
 });
 
-test('overridden - constructor', function (assert) {
-  function BaseClass () {
+QUnit.test('overridden - constructor', function (assert) {
+  function BaseClass() {
     this.inherited = true;
   }
 
@@ -31,7 +31,7 @@ test('overridden - constructor', function (assert) {
     return 'A';
   };
 
-  function DecoratorClass (decorated) {
+  function DecoratorClass(decorated) {
     this.called = true;
   }
 
@@ -47,14 +47,14 @@ test('overridden - constructor', function (assert) {
   assert.ok(!inst.inherited);
 });
 
-test('not overridden - method', function (assert) {
-  function BaseClass () {}
+QUnit.test('not overridden - method', function (assert) {
+  function BaseClass() {}
 
   BaseClass.prototype.hello = function () {
     return 'A';
   };
 
-  function DecoratorClass () {}
+  function DecoratorClass() {}
 
   DecoratorClass.prototype.other = function () {
     return 'B';
@@ -67,8 +67,8 @@ test('not overridden - method', function (assert) {
   assert.strictEqual(inst.hello(), 'A');
 });
 
-test('not overridden - constructor', function (assert) {
-  function BaseClass () {
+QUnit.test('not overridden - constructor', function (assert) {
+  function BaseClass() {
     this.called = true;
   }
 
@@ -76,7 +76,7 @@ test('not overridden - constructor', function (assert) {
     return 'A';
   };
 
-  function DecoratorClass () {}
+  function DecoratorClass() {}
 
   DecoratorClass.prototype.other = function () {
     return 'B';
@@ -89,14 +89,14 @@ test('not overridden - constructor', function (assert) {
   assert.ok(inst.called);
 });
 
-test('inherited - method', function (assert) {
-  function BaseClass () {}
+QUnit.test('inherited - method', function (assert) {
+  function BaseClass() {}
 
   BaseClass.prototype.hello = function () {
     return 'A';
   };
 
-  function DecoratorClass (decorated) {}
+  function DecoratorClass(decorated) {}
 
   DecoratorClass.prototype.hello = function (decorated) {
     return 'B' + decorated.call(this) + 'C';
@@ -109,8 +109,8 @@ test('inherited - method', function (assert) {
   assert.strictEqual(inst.hello(), 'BAC');
 });
 
-test('inherited - constructor', function (assert) {
-  function BaseClass () {
+QUnit.test('inherited - constructor', function (assert) {
+  function BaseClass() {
     this.inherited = true;
   }
 
@@ -118,7 +118,7 @@ test('inherited - constructor', function (assert) {
     return 'A';
   };
 
-  function DecoratorClass (decorated) {
+  function DecoratorClass(decorated) {
     this.called = true;
 
     decorated.call(this);
@@ -136,8 +136,8 @@ test('inherited - constructor', function (assert) {
   assert.ok(inst.inherited);
 });
 
-test('inherited - three levels', function (assert) {
-  function BaseClass (testArgument) {
+QUnit.test('inherited - three levels', function (assert) {
+  function BaseClass(testArgument) {
     this.baseCalled = true;
     this.baseTestArgument = testArgument;
   }
@@ -146,7 +146,7 @@ test('inherited - three levels', function (assert) {
     return a + 'c';
   };
 
-  function MiddleClass (decorated, testArgument) {
+  function MiddleClass(decorated, testArgument) {
     this.middleCalled = true;
     this.middleTestArgument = testArgument;
 
@@ -157,7 +157,7 @@ test('inherited - three levels', function (assert) {
     return decorated.call(this, a + 'b');
   };
 
-  function DecoratorClass (decorated, testArgument) {
+  function DecoratorClass(decorated, testArgument) {
     this.decoratorCalled = true;
     this.decoratorTestArgument = testArgument;
 
@@ -175,7 +175,7 @@ test('inherited - three levels', function (assert) {
 
   var inst = new DecoratedClass('test');
 
-  assert.ok(inst.baseCalled, 'The base class contructor was called');
+  assert.ok(inst.baseCalled, 'The base class constructor was called');
   assert.ok(inst.middleCalled, 'The middle class constructor was called');
   assert.ok(inst.decoratorCalled, 'The decorator constructor was called');
 

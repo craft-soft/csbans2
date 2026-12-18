@@ -323,6 +323,46 @@ class X509
     static $disable_url_fetch = false;
 
     /**
+     * URL fetch callback
+     *
+     * @var string|array|null
+     * @access private
+     */
+    static $urlFetchCallback = null;
+
+    /**
+     * URL fetch connection timeout, in seconds
+     *
+     * @var int|float
+     * @access private
+     */
+    static $urlFetchConnectTimeout = 5;
+
+    /**
+     * URL fetch timeout, in seconds, for the whole request
+     *
+     * @var int|float
+     * @access private
+     */
+    static $urlFetchTimeout = 10;
+
+    /**
+     * Largest URL fetch response, in bytes, headers included
+     *
+     * @var int
+     * @access private
+     */
+    static $urlFetchMaxSize = 65536;
+
+    /**
+     * When the URL fetches for the current chain of issuers have to be done by
+     *
+     * @var float|null
+     * @access private
+     */
+    static $urlFetchDeadline = null;
+
+    /**
      * Default Constructor.
      *
      * @return \phpseclib\File\X509
@@ -1321,6 +1361,7 @@ class X509
             '2.5.4.45' => 'id-at-uniqueIdentifier',
             '2.5.4.72' => 'id-at-role',
             '2.5.4.16' => 'id-at-postalAddress',
+            '2.5.4.97' => 'id-at-organizationIdentifier',
             '1.3.6.1.4.1.311.60.2.1.3' => 'jurisdictionOfIncorporationCountryName',
             '1.3.6.1.4.1.311.60.2.1.2' => 'jurisdictionOfIncorporationStateOrProvinceName',
             '1.3.6.1.4.1.311.60.2.1.1' => 'jurisdictionLocalityName',
@@ -2070,7 +2111,8 @@ class X509
         if ($names = $this->getExtension('id-ce-subjectAltName')) {
             foreach ($names as $name) {
                 foreach ($name as $key => $value) {
-                    $value = str_replace(array('.', '*'), array('\.', '[^.]*'), $value);
+                    $value = preg_quote($value, '#');
+                    $value = str_replace('\*', '[^.]*', $value);
                     switch ($key) {
                         case 'dNSName':
                             /* From RFC2818 "HTTP over TLS":
@@ -2100,8 +2142,9 @@ class X509
         }
 
         if ($value = $this->getDNProp('id-at-commonName')) {
-            $value = str_replace(array('.', '*'), array('\.', '[^.]*'), $value[0]);
-            return preg_match('#^' . $value . '$#', $components['host']);
+            $value = preg_quote($value[0], '#');
+            $value = str_replace('\*', '[^.]*', $value);
+            return preg_match('#^' . $value . '$#', $components['host']) ? true : false;
         }
 
         return false;
@@ -2150,6 +2193,10 @@ class X509
     /**
      * Fetches a URL
      *
+     * If a fetch callback is set via setURLFetchCallback(), the host is resolved
+     * once and the connection is pinned to that IP (the callback judges the
+     * resolved IP, preventing DNS-rebinding bypass).
+     *
      * @param string $url
      * @access private
      * @return bool|string
@@ -2160,45 +2207,107 @@ class X509
             return false;
         }
 
+        // looking up the host and asking the callback count against the timeout too, and a chain
+        // of issuers shares the deadline that _testForIntermediate() sets
+        $now = microtime(true);
+        $deadline = isset(self::$urlFetchDeadline) ? self::$urlFetchDeadline : $now + self::$urlFetchTimeout;
+        if ($now >= $deadline) {
+            return false;
+        }
+
         $parts = parse_url($url);
-        $data = '';
+        if ($parts === false || !isset($parts['scheme']) || !isset($parts['host'])) {
+            return false;
+        }
+        $host = $parts['host'];
+        $port = isset($parts['port']) ? $parts['port'] : 80;
+
+        if (isset(self::$urlFetchCallback)) {
+            if (filter_var($host, FILTER_VALIDATE_IP)) {
+                $ip = $host;
+                // unwrap IPv4-mapped IPv6 so the callback judges the real v4 address
+                if (preg_match('/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i', $ip, $m)) {
+                    $ip = $m[1];
+                }
+            } else {
+                $records = dns_get_record($host, DNS_A | DNS_AAAA);
+                if (!$records) {
+                    return false;
+                }
+                if (isset($records[0]['ip'])) {
+                    $ip = $records[0]['ip'];
+                } elseif (isset($records[0]['ipv6'])) {
+                    $ip = $records[0]['ipv6'];
+                } else {
+                    return false;
+                }
+            }
+            if (!call_user_func(self::$urlFetchCallback, $host, $ip, $port, $parts['scheme'])) {
+                return false;
+            }
+            $target = strpos($ip, ':') !== false ? "[$ip]" : $ip;
+        } else {
+            $target = $host;
+        }
+
         switch ($parts['scheme']) {
             case 'http':
-                $fsock = @fsockopen($parts['host'], isset($parts['port']) ? $parts['port'] : 80);
+                // as in SSH2, no single wait is longer than an hour, so that an INF timeout still
+                // converts to a valid socket timeout
+                $timeout = min($deadline - microtime(true), 3600);
+                if ($timeout <= 0) {
+                    return false;
+                }
+                $fsock = @fsockopen($target, $port, $errno, $errstr, min(self::$urlFetchConnectTimeout, $timeout));
                 if (!$fsock) {
                     return false;
                 }
-                $path = $parts['path'];
+                $path = isset($parts['path']) ? $parts['path'] : '/';
                 if (isset($parts['query'])) {
                     $path.= '?' . $parts['query'];
                 }
-                fputs($fsock, "GET $path HTTP/1.0\r\n");
-                fputs($fsock, "Host: $parts[host]\r\n\r\n");
-                $line = fgets($fsock, 1024);
-                if (strlen($line) < 3) {
-                    return false;
-                }
-                preg_match('#HTTP/1.\d (\d{3})#', $line, $temp);
-                if ($temp[1] != '200') {
-                    return false;
-                }
+                // the Host header has the URL's port too, when it names one (RFC 7230 section 5.4)
+                $authority = isset($parts['port']) ? "$host:$port" : $host;
+                fwrite($fsock, "GET $path HTTP/1.0\r\nHost: $authority\r\nConnection: close\r\n\r\n");
 
-                // skip the rest of the headers in the http response
-                while (!feof($fsock) && fgets($fsock, 1024) != "\r\n") {
-                }
-
+                // read the whole response, giving up once it takes too long or gets too big
+                $response = '';
                 while (!feof($fsock)) {
-                    $temp = fread($fsock, 1024);
-                    if ($temp === false) {
+                    $timeout = min($deadline - microtime(true), 3600);
+                    if ($timeout <= 0) {
                         return false;
                     }
-                    $data.= $temp;
+                    stream_set_timeout($fsock, (int) $timeout, (int) (1000000 * ($timeout - (int) $timeout)));
+                    $temp = fread($fsock, 1024);
+                    $meta = stream_get_meta_data($fsock);
+                    // on Windows, PHP 8.3+ says a read timed out when it returned buffered data and
+                    // nothing more had come in (https://github.com/php/php-src/issues/25148), so a
+                    // read has only timed out when it got nothing
+                    if ($temp === false || ($temp === '' && $meta['timed_out'])) {
+                        return false;
+                    }
+                    $response.= $temp;
+                    if (strlen($response) > self::$urlFetchMaxSize) {
+                        return false;
+                    }
+                    // anything but a 200 can be turned down as soon as the status line is in
+                    if (strpos($response, "\r\n") !== false && (!preg_match('#^HTTP/1\.\d (\d{3})#', $response, $matches) || $matches[1] != '200')) {
+                        return false;
+                    }
                 }
+
+                // the headers end with an empty line
+                $pos = strpos($response, "\r\n\r\n");
+                if ($pos === false) {
+                    return false;
+                }
+                $data = substr($response, $pos + 4);
 
                 break;
             //case 'ftp':
             //case 'ldap':
-            //default:
+            default:
+                return false;
         }
 
         return $data;
@@ -2236,6 +2345,10 @@ class X509
             return false;
         }
 
+        // the fetches for a chain of issuers share one timeout
+        if ($count == 0) {
+            self::$urlFetchDeadline = microtime(true) + self::$urlFetchTimeout;
+        }
         $cert = static::_fetchURL($url);
         if (!is_string($cert)) {
             return false;
@@ -2283,7 +2396,10 @@ class X509
      */
     function validateSignature($caonly = true)
     {
-        return $this->_validateSignatureCountable($caonly, 0);
+        $result = $this->_validateSignatureCountable($caonly, 0);
+        // the deadline that _testForIntermediate() set was for this chain of issuers only
+        self::$urlFetchDeadline = null;
+        return $result;
     }
 
     /**
@@ -2652,6 +2768,9 @@ class X509
             case 'organizationalunitname':
             case 'ou':
                 return 'id-at-organizationalUnitName';
+            case 'id-at-organizationidentifier':
+            case 'organizationIdentifier':
+                return 'id-at-organizationIdentifier';
             case 'id-at-pseudonym':
             case 'pseudonym':
                 return 'id-at-pseudonym';
@@ -3846,7 +3965,8 @@ class X509
                     array(
                         'version' => 'v1',
                         'subject' => $this->dn,
-                        'subjectPKInfo' => $publicKey
+                        'subjectPKInfo' => $publicKey,
+                        'attributes' => array()
                     ),
                     'signatureAlgorithm' => array('algorithm' => $signatureAlgorithm),
                     'signature'          => false // this is going to be overwritten later
@@ -4002,11 +4122,11 @@ class X509
         $version = isset($tbsCertList['version']) ? $tbsCertList['version'] : 0;
         if (!$version) {
             if (!empty($tbsCertList['crlExtensions'])) {
-                $version = 1; // v2.
+                $version = 'v2'; // v2.
             } elseif (!empty($tbsCertList['revokedCertificates'])) {
                 foreach ($tbsCertList['revokedCertificates'] as $cert) {
                     if (!empty($cert['crlEntryExtensions'])) {
-                        $version = 1; // v2.
+                        $version = 'v2'; // v2.
                     }
                 }
             }
@@ -4889,6 +5009,13 @@ class X509
                 if ($this->_revokedCertificate($rclist, $serial) === false) { // If not yet revoked
                     if (($i = $this->_revokedCertificate($rclist, $serial, true)) !== false) {
                         if (!empty($date)) {
+                            // resolve relative dates like "+1 year" now. otherwise they'd be resolved every
+                            // time the CRL is encoded, so the revocationDate signCRL() signs could differ from
+                            // the one saveCRL() writes
+                            if (is_string($date)) {
+                                $date = new DateTime($date, new DateTimeZone(@date_default_timezone_get()));
+                                $date = $date->format('D, d M Y H:i:s O');
+                            }
                             $rclist[$i]['revocationDate'] = $this->_timeField($date);
                         }
 
@@ -5116,5 +5243,60 @@ class X509
             $reverseMap = array_flip($this->oids);
         }
         return isset($reverseMap[$name]) ? $reverseMap[$name] : $name;
+    }
+
+    /**
+     * Returns the OID corresponding to a name
+     *
+     * @access public
+     * @param array|string|null $callback
+     */
+    static function setURLFetchCallback($callback)
+    {
+        self::$urlFetchCallback = $callback;
+    }
+
+    /**
+     * Sets how long to wait for a URL fetch to connect, in seconds
+     *
+     * Defaults to 5 seconds, or less when less of setURLFetchTimeout()'s time is left.
+     *
+     * @param int|float $timeout
+     * @access public
+     */
+    static function setURLFetchConnectTimeout($timeout)
+    {
+        self::$urlFetchConnectTimeout = $timeout;
+    }
+
+    /**
+     * Sets how long a URL fetch can take, in seconds
+     *
+     * Covers the whole request, from looking up the host to reading the response,
+     * and when a fetched issuer needs its own issuer fetched, that fetch only gets
+     * the time that's left. Host name lookups can't be cut short, though, so a
+     * slow DNS server can still make a fetch take longer. Defaults to 10 seconds.
+     * With INF there's no limit, apart from giving up on a server that sends
+     * nothing for an hour.
+     *
+     * @param int|float $timeout
+     * @access public
+     */
+    static function setURLFetchTimeout($timeout)
+    {
+        self::$urlFetchTimeout = $timeout;
+    }
+
+    /**
+     * Sets the largest response a URL fetch accepts, in bytes
+     *
+     * Covers the headers as well as the certificate. Defaults to 64 KB.
+     *
+     * @param int $size
+     * @access public
+     */
+    static function setURLFetchMaxSize($size)
+    {
+        self::$urlFetchMaxSize = $size;
     }
 }

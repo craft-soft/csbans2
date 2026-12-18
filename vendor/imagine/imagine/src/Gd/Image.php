@@ -13,6 +13,7 @@ namespace Imagine\Gd;
 
 use Imagine\Driver\InfoProvider;
 use Imagine\Exception\InvalidArgumentException;
+use Imagine\Exception\NotSupportedException;
 use Imagine\Exception\OutOfBoundsException;
 use Imagine\Exception\RuntimeException;
 use Imagine\Factory\ClassFactoryInterface;
@@ -71,7 +72,7 @@ final class Image extends AbstractImage implements InfoProvider
     {
         if ($this->resource) {
             if (is_resource($this->resource) && get_resource_type($this->resource) === 'gd' || $this->resource instanceof \GdImage) {
-                imagedestroy($this->resource);
+                self::destroyImage($this->resource);
             }
             $this->resource = null;
         }
@@ -88,7 +89,7 @@ final class Image extends AbstractImage implements InfoProvider
         $size = $this->getSize();
         $copy = $this->createImage($size, 'copy');
         if (imagecopy($copy, $this->resource, 0, 0, 0, 0, $size->getWidth(), $size->getHeight()) === false) {
-            imagedestroy($copy);
+            self::destroyImage($copy);
             throw new RuntimeException('Image copy operation failed');
         }
         $this->resource = $copy;
@@ -146,11 +147,11 @@ final class Image extends AbstractImage implements InfoProvider
         $dest = $this->createImage($size, 'crop');
 
         if (imagecopy($dest, $this->resource, 0, 0, $start->getX(), $start->getY(), $width, $height) === false) {
-            imagedestroy($dest);
+            self::destroyImage($dest);
             throw new RuntimeException('Image crop operation failed');
         }
 
-        imagedestroy($this->resource);
+        self::destroyImage($this->resource);
 
         $this->resource = $dest;
 
@@ -188,7 +189,29 @@ final class Image extends AbstractImage implements InfoProvider
                 throw new RuntimeException('Image paste operation failed');
             }
         } elseif ($alpha > 0) {
-            if (imagecopymerge(/*dst_im*/$this->resource, /*src_im*/$image->resource, /*dst_x*/$start->getX(), /*dst_y*/$start->getY(), /*src_x*/0, /*src_y*/0, /*src_w*/$size->getWidth(), /*src_h*/$size->getHeight(), /*pct*/$alpha) === false) {
+            // Fade the overlay's own alpha channel by the opacity factor, then
+            // paste it at full opacity through the alpha-aware imagecopy() path.
+            // Routing partial alpha through imagecopymerge() instead ignores the
+            // source's per-pixel alpha and resolves every touched destination
+            // pixel as fully opaque, which washes a transparent base into an
+            // opaque block. Mirrors Imagick\Image::paste().
+            $overlay = clone $image;
+
+            imagealphablending($overlay->resource, false);
+            for ($x = 0, $width = $size->getWidth(); $x < $width; $x++) {
+                for ($y = 0, $height = $size->getHeight(); $y < $height; $y++) {
+                    $rgba = imagecolorat($overlay->resource, $x, $y);
+                    $currentAlpha = ($rgba >> 24) & 0x7F;
+                    $fadedAlpha = 127 - (int) round((127 - $currentAlpha) * $alpha / 100);
+                    imagesetpixel($overlay->resource, $x, $y, ($rgba & 0xFFFFFF) | ($fadedAlpha << 24));
+                }
+            }
+
+            imagealphablending($this->resource, true);
+            $success = imagecopy($this->resource, $overlay->resource, $start->getX(), $start->getY(), 0, 0, $size->getWidth(), $size->getHeight());
+            imagealphablending($this->resource, false);
+
+            if ($success === false) {
                 throw new RuntimeException('Image paste operation failed');
             }
         }
@@ -223,11 +246,11 @@ final class Image extends AbstractImage implements InfoProvider
         imagealphablending($dest, false);
 
         if ($success === false) {
-            imagedestroy($dest);
+            self::destroyImage($dest);
             throw new RuntimeException('Image resize operation failed');
         }
 
-        imagedestroy($this->resource);
+        self::destroyImage($this->resource);
 
         $this->resource = $dest;
 
@@ -239,7 +262,7 @@ final class Image extends AbstractImage implements InfoProvider
      *
      * @see \Imagine\Image\ManipulatorInterface::rotate()
      */
-    final public function rotate($angle, ColorInterface $background = null)
+    final public function rotate($angle, ?ColorInterface $background = null)
     {
         if ($background === null) {
             $background = $this->palette->color('fff');
@@ -251,7 +274,7 @@ final class Image extends AbstractImage implements InfoProvider
             throw new RuntimeException('Image rotate operation failed');
         }
 
-        imagedestroy($this->resource);
+        self::destroyImage($this->resource);
         $this->resource = $resource;
 
         return $this;
@@ -328,7 +351,12 @@ final class Image extends AbstractImage implements InfoProvider
             ));
         }
         ob_start();
-        $this->saveOrOutput($formatInfo, $options);
+        try {
+            $this->saveOrOutput($formatInfo, $options);
+        } catch (\Throwable $x) {
+            ob_end_clean();
+            throw $x;
+        }
 
         return ob_get_clean();
     }
@@ -360,12 +388,12 @@ final class Image extends AbstractImage implements InfoProvider
 
             for ($i = 0; $i < $width; $i++) {
                 if (imagecopy($dest, $this->resource, $i, 0, ($width - 1) - $i, 0, 1, $height) === false) {
-                    imagedestroy($dest);
+                    self::destroyImage($dest);
                     throw new RuntimeException('Horizontal flip operation failed');
                 }
             }
 
-            imagedestroy($this->resource);
+            self::destroyImage($this->resource);
 
             $this->resource = $dest;
         }
@@ -390,12 +418,12 @@ final class Image extends AbstractImage implements InfoProvider
 
             for ($i = 0; $i < $height; $i++) {
                 if (imagecopy($dest, $this->resource, 0, $i, 0, ($height - 1) - $i, $width, 1) === false) {
-                    imagedestroy($dest);
+                    self::destroyImage($dest);
                     throw new RuntimeException('Vertical flip operation failed');
                 }
             }
 
-            imagedestroy($this->resource);
+            self::destroyImage($this->resource);
 
             $this->resource = $dest;
         }
@@ -633,6 +661,7 @@ final class Image extends AbstractImage implements InfoProvider
      * @param string $filename
      *
      * @throws \Imagine\Exception\InvalidArgumentException
+     * @throws \Imagine\Exception\NotSupportedException
      * @throws \Imagine\Exception\RuntimeException
      */
     private function saveOrOutput(Format $format, array $options, $filename = null)
@@ -642,13 +671,155 @@ final class Image extends AbstractImage implements InfoProvider
                 $saveFunction = 'image' . $format->getID();
                 break;
         }
-        $args = array_merge(array(&$this->resource, $filename), $this->finalizeOptions($format, $options));
+        $finalizedOptions = $this->finalizeOptions($format, $options);
+        $maxColors = static::getMaxColorsOption($options, $format);
 
-        ErrorHandling::throwingRuntimeException(E_WARNING | E_NOTICE, function () use ($saveFunction, $args) {
-            if (call_user_func_array($saveFunction, $args) === false) {
-                throw new RuntimeException('Save operation failed');
+        $alphaChannel = isset($options['alpha_channel']) ? $options['alpha_channel'] : ImageInterface::ALPHACHANNEL_ALWAYS;
+        if (!in_array($alphaChannel, array(ImageInterface::ALPHACHANNEL_ALWAYS, ImageInterface::ALPHACHANNEL_NEVER, ImageInterface::ALPHACHANNEL_AUTO), true)) {
+            throw new InvalidArgumentException('alpha_channel option should be one of the ImageInterface::ALPHACHANNEL_... constants');
+        }
+        // Only the PNG writer of GD saves the alpha channel of opaque images
+        $isPng = $format->getID() === Format::ID_PNG;
+        $dropAlpha = false;
+        $opaqueCopy = null;
+        $isOpaque = null;
+        if ($alphaChannel === ImageInterface::ALPHACHANNEL_NEVER || ($alphaChannel === ImageInterface::ALPHACHANNEL_AUTO && $isPng)) {
+            $isOpaque = $this->isOpaque();
+            if (!$isOpaque) {
+                if ($alphaChannel === ImageInterface::ALPHACHANNEL_NEVER) {
+                    $opaqueCopy = $this->createOpaqueCopy();
+                }
+            } elseif ($isPng) {
+                if (imagecolortransparent($this->resource) < 0) {
+                    $dropAlpha = true;
+                } else {
+                    // Without the alpha channel, GD would save the transparent color (its pixels would no
+                    // longer be opaque), and we can't unset it: let's use a copy, which doesn't have it.
+                    $opaqueCopy = $this->createOpaqueCopy();
+                }
             }
-        });
+        }
+        if ($maxColors !== null && $opaqueCopy === null) {
+            if ($isOpaque === null) {
+                $isOpaque = $this->isOpaque();
+            }
+            if (!$isOpaque) {
+                throw new NotSupportedException('The GD driver can reduce the colors only of fully opaque images: you can remove the transparency with the alpha_channel option');
+            }
+        }
+        if ($dropAlpha) {
+            imagesavealpha($this->resource, false);
+        }
+        $resource = $opaqueCopy === null ? $this->resource : $opaqueCopy;
+        $reducedCopy = null;
+        try {
+            if ($maxColors !== null) {
+                $reducedCopy = $this->createCopyWithReducedColors($resource, $maxColors);
+                $resource = $reducedCopy;
+            }
+            $args = array_merge(array(&$resource, $filename), $finalizedOptions);
+            ErrorHandling::throwingRuntimeException(E_WARNING | E_NOTICE, function () use ($saveFunction, $args) {
+                if (call_user_func_array($saveFunction, $args) === false) {
+                    throw new RuntimeException('Save operation failed');
+                }
+            });
+        } finally {
+            if ($dropAlpha) {
+                imagesavealpha($this->resource, true);
+            }
+            if ($opaqueCopy !== null) {
+                self::destroyImage($opaqueCopy);
+            }
+            if ($reducedCopy !== null) {
+                self::destroyImage($reducedCopy);
+            }
+        }
+    }
+
+    /**
+     * Creates a copy of an opaque image, with a palette (the colors of the image in memory must not be reduced).
+     *
+     * @param resource|\GdImage $source a true color image
+     * @param int $maxColors
+     *
+     * @throws \Imagine\Exception\RuntimeException
+     *
+     * @return resource|\GdImage
+     */
+    private function createCopyWithReducedColors($source, $maxColors)
+    {
+        $width = imagesx($source);
+        $height = imagesy($source);
+        static::getDriverInfo()->requireMemoryForImage($width, $height);
+        $copy = imagecreatetruecolor($width, $height);
+        if ($copy === false) {
+            throw new RuntimeException('Save operation failed');
+        }
+        if (imagecopy($copy, $source, 0, 0, 0, 0, $width, $height) === false || imagetruecolortopalette($copy, true, $maxColors) === false) {
+            self::destroyImage($copy);
+            throw new RuntimeException('Save operation failed');
+        }
+        if (function_exists('imagecolormatch')) {
+            // imagetruecolortopalette() approximates the colors of the palette
+            imagecolormatch($source, $copy);
+        }
+        imageinterlace($copy, imageinterlace($this->resource));
+        if (function_exists('imageresolution')) {
+            $resolution = imageresolution($this->resource);
+            imageresolution($copy, $resolution[0], $resolution[1]);
+        }
+
+        return $copy;
+    }
+
+    /**
+     * Creates a copy of the image without alpha channel, with the pixels merged over a white background.
+     *
+     * @throws \Imagine\Exception\RuntimeException
+     *
+     * @return resource|\GdImage
+     */
+    private function createOpaqueCopy()
+    {
+        $width = imagesx($this->resource);
+        $height = imagesy($this->resource);
+        static::getDriverInfo()->requireMemoryForImage($width, $height);
+        $copy = imagecreatetruecolor($width, $height);
+        if ($copy === false) {
+            throw new RuntimeException('Save operation failed');
+        }
+        imagefill($copy, 0, 0, imagecolorallocate($copy, 255, 255, 255));
+        imagecopy($copy, $this->resource, 0, 0, 0, 0, $width, $height);
+        imageinterlace($copy, imageinterlace($this->resource));
+        if (function_exists('imageresolution')) {
+            $resolution = imageresolution($this->resource);
+            imageresolution($copy, $resolution[0], $resolution[1]);
+        }
+
+        return $copy;
+    }
+
+    /**
+     * Checks whether every pixel is opaque.
+     *
+     * @return bool
+     */
+    private function isOpaque()
+    {
+        if (!imageistruecolor($this->resource)) {
+            return false;
+        }
+        $width = imagesx($this->resource);
+        $height = imagesy($this->resource);
+        for ($y = 0; $y < $height; $y++) {
+            for ($x = 0; $x < $width; $x++) {
+                if (imagecolorat($this->resource, $x, $y) & 0x7F000000) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -730,7 +901,9 @@ final class Image extends AbstractImage implements InfoProvider
                         $options['webp_quality'] = $options['quality'];
                     }
                 }
-                if (isset($options['webp_quality'])) {
+                if (!empty($options['webp_lossless'])) {
+                    $result[] = defined('IMG_WEBP_LOSSLESS') ? IMG_WEBP_LOSSLESS : 100;
+                } elseif (isset($options['webp_quality'])) {
                     if ($options['webp_quality'] < 0 || $options['webp_quality'] > 100) {
                         throw new InvalidArgumentException('webp_quality option should be an integer from 0 to 100');
                     }
@@ -743,6 +916,21 @@ final class Image extends AbstractImage implements InfoProvider
                     $result[] = $options['foreground'];
                 }
                 break;
+        }
+
+        if (isset($options['resolution-units']) && isset($options['resolution-x']) && function_exists('imageresolution')) {
+            $resolutionX = $options['resolution-x'];
+            $resolutionY = isset($options['resolution-y']) ? $options['resolution-y'] : $resolutionX;
+            switch ($options['resolution-units']) {
+                case ImageInterface::RESOLUTION_PIXELSPERCENTIMETER:
+                    imageresolution($this->resource, $resolutionX * ImageInterface::RESOLUTION_PPC_TO_PPI_MULTIPLIER, $resolutionY * ImageInterface::RESOLUTION_PPC_TO_PPI_MULTIPLIER);
+                    break;
+                case ImageInterface::RESOLUTION_PIXELSPERINCH:
+                    imageresolution($this->resource, $resolutionX, $resolutionY);
+                    break;
+                default:
+                    throw new RuntimeException('Unsupported image unit format');
+            }
         }
 
         return $result;
@@ -760,6 +948,7 @@ final class Image extends AbstractImage implements InfoProvider
      */
     private function createImage(BoxInterface $size, $operation)
     {
+        static::getDriverInfo()->requireMemoryForImage($size->getWidth(), $size->getHeight());
         $resource = imagecreatetruecolor($size->getWidth(), $size->getHeight());
 
         if ($resource === false) {
@@ -804,5 +993,17 @@ final class Image extends AbstractImage implements InfoProvider
         }
 
         return $index;
+    }
+
+    /**
+     * @param resource|\GdImage $resource
+     *
+     * @return void
+     */
+    private static function destroyImage($resource)
+    {
+        if (PHP_VERSION_ID < 80500) {
+            imagedestroy($resource);
+        }
     }
 }

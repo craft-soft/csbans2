@@ -13,6 +13,7 @@ namespace Imagine\Imagick;
 
 use Imagine\Driver\InfoProvider;
 use Imagine\Exception\InvalidArgumentException;
+use Imagine\Exception\NotSupportedException;
 use Imagine\Exception\OutOfBoundsException;
 use Imagine\Exception\RuntimeException;
 use Imagine\Factory\ClassFactoryInterface;
@@ -29,7 +30,8 @@ use Imagine\Image\Palette\PaletteInterface;
 use Imagine\Image\Point;
 use Imagine\Image\PointInterface;
 use Imagine\Image\ProfileInterface;
-use Imagine\Utils\ErrorHandling;
+use Imagine\Utils\AnimatedGif;
+use Imagine\Utils\StreamWrapper;
 
 /**
  * Image implementation using the Imagick PHP extension.
@@ -127,6 +129,20 @@ final class Image extends AbstractImage implements InfoProvider
     }
 
     /**
+     * Replaces the underlying \Imagick instance, invalidating the cached
+     * layers (if any) since they wrap the replaced instance.
+     *
+     * @param \Imagick $imagick
+     */
+    private function setImagick(\Imagick $imagick)
+    {
+        if ($imagick !== $this->imagick) {
+            $this->imagick = $imagick;
+            $this->layers = null;
+        }
+    }
+
+    /**
      * {@inheritdoc}
      *
      * @see \Imagine\Image\ManipulatorInterface::copy()
@@ -153,14 +169,16 @@ final class Image extends AbstractImage implements InfoProvider
         try {
             if ($this->layers()->count() > 1) {
                 // Crop each layer separately
-                $this->imagick = $this->imagick->coalesceImages();
+                $this->setImagick($this->imagick->coalesceImages());
                 foreach ($this->imagick as $frame) {
                     $frame->cropImage($size->getWidth(), $size->getHeight(), $start->getX(), $start->getY());
                     // Reset canvas for gif format
                     $frame->setImagePage(0, 0, 0, 0);
                 }
-                $this->imagick = $this->imagick->deconstructImages();
+                $this->setImagick($this->imagick->deconstructImages());
             } else {
+                // ImageMagick crops relative to the page: an image with a page offset would be cropped at the wrong position
+                $this->imagick->setImagePage(0, 0, 0, 0);
                 $this->imagick->cropImage($size->getWidth(), $size->getHeight(), $start->getX(), $start->getY());
                 // Reset canvas for gif format
                 $this->imagick->setImagePage(0, 0, 0, 0);
@@ -243,17 +261,20 @@ final class Image extends AbstractImage implements InfoProvider
         }
 
         if ($alpha === 100) {
-            $pasteMe = $image->imagick;
+            $pasteMe = $this->getImagickToPaste($image);
         } elseif ($alpha > 0) {
-            $pasteMe = $image->cloneImagick();
-            // setImageOpacity was replaced with setImageAlpha in php-imagick v3.4.3
-            if (method_exists($pasteMe, 'setImageAlpha')) {
-                $pasteMe->setImageAlpha($alpha / 100);
-            } else {
-                ErrorHandling::ignoring(E_DEPRECATED, function () use ($pasteMe, $alpha) {
-                    $pasteMe->setImageOpacity($alpha / 100);
-                });
+            $pasteMe = $this->getImagickToPaste($image);
+            if ($pasteMe === $image->imagick) {
+                $pasteMe = $image->cloneImagick();
             }
+            // Scale the existing per-pixel alpha by the opacity factor instead of
+            // overwriting it. setImageAlpha()/setImageOpacity() set every pixel's
+            // alpha to the same value, so transparent areas of $image become a
+            // semi-opaque rectangle - a "black box" painted over the destination.
+            // Multiplying the alpha channel keeps fully-transparent pixels
+            // transparent while still fading the opaque ones.
+            $pasteMe->setImageAlphaChannel(\Imagick::ALPHACHANNEL_ACTIVATE);
+            $pasteMe->evaluateImage(\Imagick::EVALUATE_MULTIPLY, $alpha / 100, \Imagick::CHANNEL_ALPHA);
         } else {
             $pasteMe = null;
         }
@@ -285,11 +306,11 @@ final class Image extends AbstractImage implements InfoProvider
     {
         try {
             if ($this->layers()->count() > 1) {
-                $this->imagick = $this->imagick->coalesceImages();
+                $this->setImagick($this->imagick->coalesceImages());
                 foreach ($this->imagick as $frame) {
                     $frame->resizeImage($size->getWidth(), $size->getHeight(), $this->getFilter($filter), 1);
                 }
-                $this->imagick = $this->imagick->deconstructImages();
+                $this->setImagick($this->imagick->deconstructImages());
             } else {
                 $this->imagick->resizeImage($size->getWidth(), $size->getHeight(), $this->getFilter($filter), 1);
             }
@@ -305,7 +326,7 @@ final class Image extends AbstractImage implements InfoProvider
      *
      * @see \Imagine\Image\ManipulatorInterface::rotate()
      */
-    public function rotate($angle, ColorInterface $background = null)
+    public function rotate($angle, ?ColorInterface $background = null)
     {
         if ($background === null) {
             $background = $this->palette->color('fff');
@@ -337,12 +358,51 @@ final class Image extends AbstractImage implements InfoProvider
         if ($path === null) {
             throw new RuntimeException('You can omit save path only if image has been open from a file');
         }
+        if (StreamWrapper::getScheme($path) !== '') {
+            return $this->saveWithStreamWrapper($path, $options);
+        }
 
         try {
+            $writer = $this->getWriterApplyingMaxColorsOption($options, $path, function (\Imagick $imagick) use ($path) {
+                $imagick->writeImages($path, true);
+            });
             $this->prepareOutput($options, $path);
-            $this->imagick->writeImages($path, true);
+            $this->writeApplyingAlphaChannelOption($options, $writer);
+            // The loops stored by the library depend on its version (nothing is done if the output is not a GIF)
+            AnimatedGif::setLoopsInFile($path, $this->getAnimationLoops($options));
         } catch (\ImagickException $e) {
             throw new RuntimeException('Save operation failed', $e->getCode(), $e);
+        }
+
+        return $this;
+    }
+
+    /**
+     * Save the image to a path that only PHP can write to (the underlying library does not support PHP stream wrappers).
+     *
+     * @param string $path
+     * @param array $options
+     *
+     * @throws \Imagine\Exception\RuntimeException
+     *
+     * @return $this
+     */
+    private function saveWithStreamWrapper($path, array $options)
+    {
+        try {
+            if (isset($options['format'])) {
+                $format = $options['format'];
+            } elseif ('' === $format = pathinfo($path, \PATHINFO_EXTENSION)) {
+                $format = $this->imagick->getImageFormat();
+            }
+            $data = $this->get($format, $options);
+        } catch (\ImagickException $e) {
+            throw new RuntimeException('Save operation failed', $e->getCode(), $e);
+        } catch (RuntimeException $e) {
+            throw new RuntimeException('Save operation failed', $e->getCode(), $e);
+        }
+        if (@file_put_contents($path, $data) === false) {
+            throw new RuntimeException('Save operation failed');
         }
 
         return $this;
@@ -378,12 +438,22 @@ final class Image extends AbstractImage implements InfoProvider
     {
         try {
             $options['format'] = $format;
+            $writer = $this->getWriterApplyingMaxColorsOption($options, null, function (\Imagick $imagick) {
+                return $imagick->getImagesBlob();
+            });
             $this->prepareOutput($options);
+
+            $data = $this->writeApplyingAlphaChannelOption($options, $writer);
+            // ImageMagick doesn't report an error when it lacks the encoder of some formats (like HEIC on Windows): it returns NULL
+            if (!is_string($data) || $data === '') {
+                throw new RuntimeException(sprintf('Get operation failed: no data has been created for the "%s" format', $format));
+            }
+
+            // The loops stored by the library depend on its version (nothing is done if the output is not a GIF)
+            return AnimatedGif::setLoops($data, $this->getAnimationLoops($options));
         } catch (\ImagickException $e) {
             throw new RuntimeException('Get operation failed', $e->getCode(), $e);
         }
-
-        return $this->imagick->getImagesBlob();
     }
 
     /**
@@ -410,13 +480,31 @@ final class Image extends AbstractImage implements InfoProvider
     }
 
     /**
+     * Get the number of loops of the animation to be generated.
+     *
+     * @param array $options
+     *
+     * @return int 0 if we are not generating an animation
+     */
+    private function getAnimationLoops(array $options)
+    {
+        return isset($options['animated'], $options['animated.loops']) && $options['animated'] === true ? (int) $options['animated.loops'] : 0;
+    }
+
+    /**
      * @param array $options
      * @param string $path
      */
     private function prepareOutput(array $options, $path = null)
     {
         if (isset($options['animated']) && $options['animated'] === true) {
-            $format = isset($options['format']) ? $options['format'] : Format::ID_GIF;
+            if (isset($options['format'])) {
+                $format = $options['format'];
+            } else {
+                // The library chooses the format from the file extension: let animate() refuse the formats that can't be animated
+                $extension = pathinfo((string) $path, \PATHINFO_EXTENSION);
+                $format = Format::get($extension) === null ? Format::ID_GIF : $extension;
+            }
             $delay = isset($options['animated.delay']) ? $options['animated.delay'] : null;
             $loops = isset($options['animated.loops']) ? $options['animated.loops'] : 0;
 
@@ -426,7 +514,7 @@ final class Image extends AbstractImage implements InfoProvider
         } else {
             $this->layers()->merge();
         }
-        $this->imagick = $this->applyImageOptions($this->imagick, $options, $path);
+        $this->setImagick($this->applyImageOptions($this->imagick, $options, $path));
 
         // flatten only if image has multiple layers
         if ((!isset($options['flatten']) || $options['flatten'] === true) && $this->layers()->count() > 1) {
@@ -436,6 +524,26 @@ final class Image extends AbstractImage implements InfoProvider
         if (isset($options['format'])) {
             $this->imagick->setImageFormat($options['format']);
         }
+        $this->applyNormalOrientation();
+    }
+
+    /**
+     * Mark the image as having the normal orientation, if its metadata say so (see the Autorotate filter).
+     *
+     * The orientation read from the source file would otherwise be saved.
+     */
+    private function applyNormalOrientation()
+    {
+        if (!in_array($this->metadata()->get('ifd0.Orientation'), array(1, '1'), true)) {
+            return;
+        }
+        $index = $this->imagick->getIteratorIndex();
+        foreach ($this->imagick as $frame) {
+            if ($frame->getImageOrientation() !== \Imagick::ORIENTATION_TOPLEFT) {
+                $frame->setImageOrientation(\Imagick::ORIENTATION_TOPLEFT);
+            }
+        }
+        $this->imagick->setIteratorIndex($index);
     }
 
     /**
@@ -510,8 +618,17 @@ final class Image extends AbstractImage implements InfoProvider
         $mask->imagick->negateImage(true);
 
         try {
-            // remove transparent areas of the original from the mask
-            $mask->imagick->compositeImage($this->imagick, \Imagick::COMPOSITE_DSTIN, 0, 0);
+            // The pixels that are already transparent (even partially) must not become more opaque
+            if (defined('Imagick::ALPHACHANNEL_EXTRACT')) {
+                $alpha = $this->imagick->getImage();
+                $alpha->setImageAlphaChannel(\Imagick::ALPHACHANNEL_EXTRACT);
+                $mask->imagick->compositeImage($alpha, \Imagick::COMPOSITE_MULTIPLY, 0, 0);
+                $alpha->clear();
+                $alpha->destroy();
+            } else {
+                // This keeps only the fully transparent pixels
+                $mask->imagick->compositeImage($this->imagick, \Imagick::COMPOSITE_DSTIN, 0, 0);
+            }
             $this->imagick->compositeImage($mask->imagick, \Imagick::COMPOSITE_COPYOPACITY, 0, 0);
 
             $mask->imagick->clear();
@@ -733,6 +850,63 @@ final class Image extends AbstractImage implements InfoProvider
     }
 
     /**
+     * Get the Imagick instance to be pasted into this image: it's a new instance if the colors have to be converted to our color profile.
+     *
+     * @param \Imagine\Imagick\Image $image
+     *
+     * @return \Imagick
+     */
+    private function getImagickToPaste(self $image)
+    {
+        if ($image->palette->name() !== $this->palette->name()) {
+            return $image->imagick;
+        }
+        $theirProfile = self::getEmbeddedColorProfile($image->imagick);
+        $ourProfile = self::getEmbeddedColorProfile($this->imagick);
+        if ($theirProfile === $ourProfile) {
+            return $image->imagick;
+        }
+        $converted = null;
+        try {
+            // Images without a color profile are assumed to use the default one of their palette, as strip() does
+            $theirData = $theirProfile === '' ? $image->palette->profile()->data() : $theirProfile;
+            $ourData = $ourProfile === '' ? $this->palette->profile()->data() : $ourProfile;
+            if ($theirData === $ourData) {
+                return $image->imagick;
+            }
+            $converted = $image->imagick->getImage();
+            if ($theirProfile === '') {
+                $converted->profileImage('icc', $theirData);
+            }
+            $converted->profileImage('icc', $ourData);
+
+            return $converted;
+        } catch (\Exception $e) {
+            // Color profiles can't be used (unsupported by ImageMagick, or corrupted): paste the pixels as they are
+            if ($converted !== null) {
+                $converted->clear();
+                $converted->destroy();
+            }
+
+            return $image->imagick;
+        }
+    }
+
+    /**
+     * @param \Imagick $imagick
+     *
+     * @return string empty string if the image doesn't have a color profile
+     */
+    private static function getEmbeddedColorProfile(\Imagick $imagick)
+    {
+        try {
+            return (string) $imagick->getImageProfile('icc');
+        } catch (\ImagickException $e) {
+            return '';
+        }
+    }
+
+    /**
      * Flatten the image.
      */
     private function flatten()
@@ -740,9 +914,9 @@ final class Image extends AbstractImage implements InfoProvider
         // @see https://github.com/mkoppanen/imagick/issues/45
         try {
             if (method_exists($this->imagick, 'mergeImageLayers') && defined('Imagick::LAYERMETHOD_UNDEFINED')) {
-                $this->imagick = $this->imagick->mergeImageLayers(\Imagick::LAYERMETHOD_UNDEFINED);
+                $this->setImagick($this->imagick->mergeImageLayers(\Imagick::LAYERMETHOD_UNDEFINED));
             } elseif (method_exists($this->imagick, 'flattenImages')) {
-                $this->imagick = $this->imagick->flattenImages();
+                $this->setImagick($this->imagick->flattenImages());
             }
         } catch (\ImagickException $e) {
             throw new RuntimeException('Flatten operation failed', $e->getCode(), $e);
@@ -763,15 +937,7 @@ final class Image extends AbstractImage implements InfoProvider
      */
     private function applyImageOptions(\Imagick $image, array $options, $path)
     {
-        if (isset($options['format'])) {
-            $format = $options['format'];
-        } elseif ('' !== $extension = pathinfo($path, \PATHINFO_EXTENSION)) {
-            $format = $extension;
-        } else {
-            $format = pathinfo($image->getImageFilename(), \PATHINFO_EXTENSION);
-        }
-
-        $formatInfo = Format::get($format);
+        $formatInfo = $this->getOutputFormat($image, $options, $path);
         switch ($formatInfo === null ? '' : $formatInfo->getID()) {
             case Format::ID_JPEG:
                 if (!isset($options['jpeg_quality'])) {
@@ -902,6 +1068,230 @@ final class Image extends AbstractImage implements InfoProvider
         }
 
         return $image;
+    }
+
+    /**
+     * Gets the format of the image to be saved or output.
+     *
+     * @param \Imagick $image
+     * @param array $options
+     * @param string|null $path
+     *
+     * @return \Imagine\Image\Format|null
+     */
+    private function getOutputFormat(\Imagick $image, array $options, $path)
+    {
+        if (isset($options['format'])) {
+            $format = $options['format'];
+        } elseif ('' !== $extension = pathinfo($path, \PATHINFO_EXTENSION)) {
+            $format = $extension;
+        } else {
+            $format = pathinfo($image->getImageFilename(), \PATHINFO_EXTENSION);
+        }
+
+        return Format::get($format);
+    }
+
+    /**
+     * Wraps a writer so that it applies the max_colors option.
+     *
+     * @param array $options
+     * @param string|null $path
+     * @param callable $writer receives the \Imagick instance to be written; its result is returned
+     *
+     * @throws \Imagine\Exception\InvalidArgumentException
+     *
+     * @return callable it may throw a \Imagine\Exception\NotSupportedException
+     */
+    private function getWriterApplyingMaxColorsOption(array $options, $path, $writer)
+    {
+        $format = $this->getOutputFormat($this->imagick, $options, $path);
+        $maxColors = static::getMaxColorsOption($options, $format);
+        if ($maxColors === null) {
+            return $writer;
+        }
+        $formatID = $format->getID();
+
+        return function (\Imagick $imagick) use ($maxColors, $formatID, $writer) {
+            // The colors of the image in memory must not be reduced
+            $reduced = clone $imagick;
+            $transparentAreas = array();
+            try {
+                if ($formatID === Format::ID_BMP) {
+                    // ImageMagick saves the palette in BMP files only if the image doesn't have the alpha channel
+                    if (!$this->isOpaque($reduced)) {
+                        throw new NotSupportedException('The Imagick driver can reduce the colors of BMP images only if they are fully opaque: you can remove the transparency with the alpha_channel option');
+                    }
+                    foreach ($reduced as $frame) {
+                        $frame->setImageAlphaChannel(defined('Imagick::ALPHACHANNEL_OFF') ? \Imagick::ALPHACHANNEL_OFF : \Imagick::ALPHACHANNEL_DEACTIVATE);
+                    }
+                } elseif ($formatID === Format::ID_PNG) {
+                    // The background color would otherwise be added to the palette
+                    $excludedChunks = (string) $reduced->getOption('png:exclude-chunk');
+                    $reduced->setOption('png:exclude-chunk', ($excludedChunks === '' ? '' : "{$excludedChunks},") . 'bKGD');
+                }
+                // ImageMagick may merge the fully transparent pixels with the semi-transparent ones:
+                // we reserve a color for them, and we make them fully transparent again
+                if ($formatID !== Format::ID_BMP && $maxColors > 2) {
+                    $transparentAreas = $this->getFullyTransparentAreas($reduced);
+                }
+                $numColors = $transparentAreas === array() ? $maxColors : $maxColors - 1;
+                $colorspace = $reduced->getImageColorspace();
+                if ($reduced->getNumberImages() > 1) {
+                    // The frames before the current one would otherwise be skipped
+                    $reduced->setIteratorIndex(0);
+                    $reduced->quantizeImages($numColors, $colorspace, 0, true, false);
+                } else {
+                    $reduced->quantizeImage($numColors, $colorspace, 0, true, false);
+                }
+                foreach ($transparentAreas as $index => $transparentArea) {
+                    $reduced->setIteratorIndex($index);
+                    $reduced->compositeImage($transparentArea, \Imagick::COMPOSITE_DSTIN, 0, 0);
+                }
+                $reduced->setIteratorIndex($imagick->getIteratorIndex());
+
+                return $writer($reduced);
+            } finally {
+                foreach ($transparentAreas as $transparentArea) {
+                    $transparentArea->clear();
+                    $transparentArea->destroy();
+                }
+                $reduced->clear();
+                $reduced->destroy();
+            }
+        };
+    }
+
+    /**
+     * Get the frames that have fully transparent pixels, with the other pixels made fully opaque.
+     *
+     * @param \Imagick $imagick
+     *
+     * @return \Imagick[] the array keys are the indexes of the frames
+     */
+    private function getFullyTransparentAreas(\Imagick $imagick)
+    {
+        $result = array();
+        if (!defined('Imagick::ALPHACHANNEL_EXTRACT')) {
+            return $result;
+        }
+        for ($index = 0, $count = $imagick->getNumberImages(); $index < $count; $index++) {
+            $imagick->setIteratorIndex($index);
+            if (!$imagick->getImageAlphaChannel()) {
+                continue;
+            }
+            $alpha = $imagick->getImage();
+            $alpha->setImageAlphaChannel(\Imagick::ALPHACHANNEL_EXTRACT);
+            $alpha->thresholdImage(0);
+            $range = $alpha->getImageChannelRange(\Imagick::CHANNEL_RED);
+            if ($range['minima'] <= 0) {
+                $area = $imagick->getImage();
+                $area->compositeImage($alpha, \Imagick::COMPOSITE_COPYOPACITY, 0, 0);
+                $result[$index] = $area;
+            }
+            $alpha->clear();
+            $alpha->destroy();
+        }
+
+        return $result;
+    }
+
+    /**
+     * Writes the image, applying the alpha_channel option.
+     *
+     * @param array $options
+     * @param callable $writer receives the \Imagick instance to be written; its result is returned
+     *
+     * @throws \Imagine\Exception\InvalidArgumentException
+     * @throws \Imagine\Exception\NotSupportedException
+     * @throws \ImagickException
+     *
+     * @return mixed
+     */
+    private function writeApplyingAlphaChannelOption(array $options, $writer)
+    {
+        static $typesWithoutAlpha = array(
+            PaletteInterface::PALETTE_RGB => \Imagick::IMGTYPE_TRUECOLOR,
+            PaletteInterface::PALETTE_GRAYSCALE => \Imagick::IMGTYPE_GRAYSCALE,
+        );
+
+        $alphaChannel = isset($options['alpha_channel']) ? $options['alpha_channel'] : ImageInterface::ALPHACHANNEL_ALWAYS;
+        if (!in_array($alphaChannel, array(ImageInterface::ALPHACHANNEL_ALWAYS, ImageInterface::ALPHACHANNEL_NEVER, ImageInterface::ALPHACHANNEL_AUTO), true)) {
+            throw new InvalidArgumentException('alpha_channel option should be one of the ImageInterface::ALPHACHANNEL_... constants');
+        }
+        $paletteName = $this->palette->name();
+        // Frames of animations may rely on transparency to show the previous frames
+        $isAnimation = isset($options['animated']) && $options['animated'] === true;
+        if ($alphaChannel === ImageInterface::ALPHACHANNEL_ALWAYS || $isAnimation || !isset($typesWithoutAlpha[$paletteName])) {
+            return $writer($this->imagick);
+        }
+        $isOpaque = $this->isOpaque();
+        if (!$isOpaque && $alphaChannel === ImageInterface::ALPHACHANNEL_AUTO) {
+            return $writer($this->imagick);
+        }
+        if ($isOpaque && method_exists($this->imagick, 'getType')) {
+            $originalType = $this->imagick->getType();
+            $this->imagick->setType($typesWithoutAlpha[$paletteName]);
+            try {
+                return $writer($this->imagick);
+            } finally {
+                $this->imagick->setType($originalType);
+            }
+        }
+        if (!$isOpaque && !defined('Imagick::ALPHACHANNEL_REMOVE')) {
+            throw new NotSupportedException('Saving images with transparency without the alpha channel requires ImageMagick version 6.7.5 or higher');
+        }
+        // We can't undo the changes after writing the image (Imagick::getType() requires ImageMagick 7): let's work on a copy
+        $imagick = clone $this->imagick;
+        try {
+            if (!$isOpaque) {
+                $background = new \ImagickPixel('white');
+                foreach ($imagick as $frame) {
+                    $frame->setImageBackgroundColor($background);
+                    $frame->setImageAlphaChannel(\Imagick::ALPHACHANNEL_REMOVE);
+                }
+                $imagick->setIteratorIndex($this->imagick->getIteratorIndex());
+            }
+            $imagick->setType($typesWithoutAlpha[$paletteName]);
+
+            return $writer($imagick);
+        } finally {
+            $imagick->clear();
+            $imagick->destroy();
+        }
+    }
+
+    /**
+     * Checks whether every pixel of every frame is opaque.
+     *
+     * @param \Imagick|null $imagick the image to be checked (the one of this instance if not specified)
+     *
+     * @throws \ImagickException
+     *
+     * @return bool
+     */
+    private function isOpaque($imagick = null)
+    {
+        if ($imagick === null) {
+            $imagick = $this->imagick;
+        }
+        $result = true;
+        $originalImageIndex = $imagick->getIteratorIndex();
+        foreach ($imagick as $frame) {
+            if (!$frame->getImageAlphaChannel()) {
+                continue;
+            }
+            // We don't rely on the scale of the range: we use it only to check that
+            // every pixel has the same alpha, then we look at the first pixel.
+            $range = $frame->getImageChannelRange(\Imagick::CHANNEL_ALPHA);
+            if ($range['minima'] != $range['maxima'] || $frame->getImagePixelColor(0, 0)->getColorValue(\Imagick::COLOR_ALPHA) < 0.99999) {
+                $result = false;
+                break;
+            }
+        }
+        $imagick->setIteratorIndex($originalImageIndex);
+
+        return $result;
     }
 
     /**

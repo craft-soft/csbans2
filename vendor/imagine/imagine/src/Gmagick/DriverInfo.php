@@ -82,7 +82,10 @@ class DriverInfo extends AbstractInfo
     {
         switch ($feature) {
             case static::FEATURE_COALESCELAYERS:
-                throw new NotSupportedException('Gmagick does not support coalescing');
+                if (!$this->isMethodAvailale('coalesceimages')) {
+                    throw new NotSupportedException('The version of Gmagick extension is too old: it does not support coalescing');
+                }
+                break;
             case static::FEATURE_NEGATEIMAGE:
                 if (!$this->isMethodAvailale('negateimage')) {
                     throw new NotSupportedException('Gmagick version 1.1.0 RC3 is required for negative effect');
@@ -101,8 +104,6 @@ class DriverInfo extends AbstractInfo
                 throw new NotSupportedException('Gmagick does not support setting custom resolutions');
             case static::FEATURE_GETCMYKCOLORSCORRECTLY:
                 throw new NotSupportedException('Gmagick fails to read CMYK colors properly, see https://bugs.php.net/bug.php?id=67435');
-            case static::FEATURE_TRANSPARENCY:
-                throw new NotSupportedException("Gmagick doesn't support transparency");
             case static::FEATURE_ADDLAYERSTOEMPTYIMAGE:
                 throw new NotSupportedException("Can't animate empty images because Gmagick is affected by bug https://bugs.php.net/bug.php?id=62309");
             case static::FEATURE_DETECTGRAYCOLORSPACE:

@@ -1,8 +1,9 @@
 <?php
+
 /**
- * @link http://www.yiiframework.com/
+ * @link https://www.yiiframework.com/
  * @copyright Copyright (c) 2008 Yii Software LLC
- * @license http://www.yiiframework.com/license/
+ * @license https://www.yiiframework.com/license/
  */
 
 declare(strict_types=1);
@@ -41,19 +42,19 @@ class Modal extends Widget
      * The additional css class of extra large modal
      * @since 2.0.3
      */
-    const SIZE_EXTRA_LARGE = 'modal-xl';
+    public const SIZE_EXTRA_LARGE = 'modal-xl';
     /**
      * The additional css class of large modal
      */
-    const SIZE_LARGE = 'modal-lg';
+    public const SIZE_LARGE = 'modal-lg';
     /**
      * The additional css class of small modal
      */
-    const SIZE_SMALL = 'modal-sm';
+    public const SIZE_SMALL = 'modal-sm';
     /**
      * The additional css class of default modal
      */
-    const SIZE_DEFAULT = '';
+    public const SIZE_DEFAULT = '';
 
     /**
      * @var string the title content in the modal window.
@@ -97,7 +98,7 @@ class Modal extends Widget
      * - tag: string, the tag name of the button. Defaults to 'button'.
      *
      * The rest of the options will be rendered as the HTML attributes of the button tag.
-     * Please refer to the [Modal plugin help](http://getbootstrap.com/javascript/#modals)
+     * Please refer to the [Modal plugin help](https://getbootstrap.com/javascript/#modals)
      * for the supported HTML attributes.
      */
     public $closeButton = [];
@@ -112,19 +113,19 @@ class Modal extends Widget
      * - label: string, the label of the button. Defaults to 'Show'.
      *
      * The rest of the options will be rendered as the HTML attributes of the button tag.
-     * Please refer to the [Modal plugin help](http://getbootstrap.com/javascript/#modals)
+     * Please refer to the [Modal plugin help](https://getbootstrap.com/javascript/#modals)
      * for the supported HTML attributes.
      */
     public $toggleButton = false;
     /**
-     * @var boolean whether to center the modal vertically
+     * @var bool whether to center the modal vertically
      *
      * When true the modal-dialog-centered class will be added to the modal-dialog
      * @since 2.0.9
      */
     public $centerVertical = false;
     /**
-     * @var boolean whether to make the modal body scrollable
+     * @var bool whether to make the modal body scrollable
      *
      * When true the modal-dialog-scrollable class will be added to the modal-dialog
      * @since 2.0.9
@@ -137,10 +138,11 @@ class Modal extends Widget
      */
     public $dialogOptions = [];
 
-
     /**
-     * {@inheritDoc}
+     * Initializes the widget.
+     * If you override this method, make sure you call the parent implementation first.
      * @throws InvalidConfigException
+     * @return void
      */
     public function init()
     {
@@ -148,10 +150,14 @@ class Modal extends Widget
 
         $this->initOptions();
 
+        ob_start();
+
         echo $this->renderToggleButton() . "\n";
         echo Html::beginTag('div', $this->options) . "\n";
         echo Html::beginTag('div', $this->dialogOptions) . "\n";
-        echo Html::beginTag('div', ['class' => 'modal-content']) . "\n";
+        echo Html::beginTag('div', [
+            'class' => 'modal-content',
+        ]) . "\n";
         echo $this->renderHeader() . "\n";
         echo $this->renderBodyBegin() . "\n";
     }
@@ -159,15 +165,18 @@ class Modal extends Widget
     /**
      * Renders the widget.
      */
-    public function run()
+    public function run(): string
     {
-        echo "\n" . $this->renderBodyEnd();
-        echo "\n" . $this->renderFooter();
-        echo "\n" . Html::endTag('div'); // modal-content
-        echo "\n" . Html::endTag('div'); // modal-dialog
-        echo "\n" . Html::endTag('div');
+        $content = ob_get_clean();
+        $content .= "\n" . $this->renderBodyEnd();
+        $content .= "\n" . $this->renderFooter();
+        $content .= "\n" . Html::endTag('div'); // modal-content
+        $content .= "\n" . Html::endTag('div'); // modal-dialog
+        $content .= "\n" . Html::endTag('div');
 
         $this->registerPlugin('modal');
+
+        return $content;
     }
 
     /**
@@ -178,7 +187,9 @@ class Modal extends Widget
     {
         $button = $this->renderCloseButton();
         if (isset($this->title)) {
-            Html::addCssClass($this->titleOptions, ['widget' => 'modal-title']);
+            Html::addCssClass($this->titleOptions, [
+                'widget' => 'modal-title',
+            ]);
             $header = Html::tag('h5', $this->title, $this->titleOptions);
         } else {
             $header = '';
@@ -189,7 +200,9 @@ class Modal extends Widget
         } elseif ($header === '') {
             return '';
         }
-        Html::addCssClass($this->headerOptions, ['widget' => 'modal-header']);
+        Html::addCssClass($this->headerOptions, [
+            'widget' => 'modal-header',
+        ]);
 
         return Html::tag('div', "\n" . $header . "\n", $this->headerOptions);
     }
@@ -200,7 +213,9 @@ class Modal extends Widget
      */
     protected function renderBodyBegin(): string
     {
-        Html::addCssClass($this->bodyOptions, ['widget' => 'modal-body']);
+        Html::addCssClass($this->bodyOptions, [
+            'widget' => 'modal-body',
+        ]);
 
         return Html::beginTag('div', $this->bodyOptions);
     }
@@ -218,10 +233,12 @@ class Modal extends Widget
      * Renders the HTML markup for the footer of the modal
      * @return string|null the rendering result
      */
-    protected function renderFooter()
+    protected function renderFooter(): ?string
     {
         if (isset($this->footer)) {
-            Html::addCssClass($this->footerOptions, ['widget' => 'modal-footer']);
+            Html::addCssClass($this->footerOptions, [
+                'widget' => 'modal-footer',
+            ]);
 
             return Html::tag('div', "\n" . $this->footer . "\n", $this->footerOptions);
         } else {
@@ -233,7 +250,7 @@ class Modal extends Widget
      * Renders the toggle button.
      * @return string|null the rendering result
      */
-    protected function renderToggleButton()
+    protected function renderToggleButton(): ?string
     {
         if (($toggleButton = $this->toggleButton) !== false) {
             $tag = ArrayHelper::remove($toggleButton, 'tag', 'button');
@@ -249,7 +266,7 @@ class Modal extends Widget
      * Renders the close button.
      * @return string|null the rendering result
      */
-    protected function renderCloseButton()
+    protected function renderCloseButton(): ?string
     {
         if (($closeButton = $this->closeButton) !== false) {
             $tag = ArrayHelper::remove($closeButton, 'tag', 'button');
@@ -268,16 +285,20 @@ class Modal extends Widget
      * Initializes the widget options.
      * This method sets the default values for various options.
      */
-    protected function initOptions()
+    protected function initOptions(): void
     {
         $this->options = array_merge([
             'tabindex' => -1,
             'aria-hidden' => 'true',
         ], $this->options);
-        Html::addCssClass($this->options, ['widget' => 'modal fade']);
+        Html::addCssClass($this->options, [
+            'widget' => 'modal fade',
+        ]);
 
         if (!empty($this->clientOptions)) {
-            $this->clientOptions = array_merge(['show' => false], $this->clientOptions);
+            $this->clientOptions = array_merge([
+                'show' => false,
+            ], $this->clientOptions);
         }
 
         $this->titleOptions = array_merge([
@@ -289,15 +310,23 @@ class Modal extends Widget
 
         if ($this->closeButton !== false) {
             $this->closeButton = array_merge([
-                'class' => ['widget' => 'btn-close'],
-                'data' => ['bs-dismiss' => 'modal'],
-                'aria' => ['label' => Yii::t('yii/bootstrap5', 'Close')]
+                'class' => [
+                    'widget' => 'btn-close',
+                ],
+                'data' => [
+                    'bs-dismiss' => 'modal',
+                ],
+                'aria' => [
+                    'label' => Yii::t('yii/bootstrap5', 'Close'),
+                ],
             ], $this->closeButton);
         }
 
         if ($this->toggleButton !== false) {
             $this->toggleButton = array_merge([
-                'data' => ['bs-toggle' => 'modal'],
+                'data' => [
+                    'bs-toggle' => 'modal',
+                ],
                 'type' => 'button',
             ], $this->toggleButton);
             if (!isset($this->toggleButton['data']['bs-target']) && !isset($this->toggleButton['href'])) {
@@ -305,15 +334,23 @@ class Modal extends Widget
             }
         }
 
-        Html::addCssClass($this->dialogOptions, ['widget' => 'modal-dialog']);
+        Html::addCssClass($this->dialogOptions, [
+            'widget' => 'modal-dialog',
+        ]);
         if (isset($this->size)) {
-            Html::addCssClass($this->dialogOptions, ['size' => $this->size]);
+            Html::addCssClass($this->dialogOptions, [
+                'size' => $this->size,
+            ]);
         }
         if ($this->centerVertical) {
-            Html::addCssClass($this->dialogOptions, ['align' => 'modal-dialog-centered']);
+            Html::addCssClass($this->dialogOptions, [
+                'align' => 'modal-dialog-centered',
+            ]);
         }
         if ($this->scrollable) {
-            Html::addCssClass($this->dialogOptions, ['scroll' => 'modal-dialog-scrollable']);
+            Html::addCssClass($this->dialogOptions, [
+                'scroll' => 'modal-dialog-scrollable',
+            ]);
         }
     }
 }

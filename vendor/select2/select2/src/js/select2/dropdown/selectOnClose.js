@@ -1,7 +1,5 @@
-define([
-  '../utils'
-], function (Utils) {
-  function SelectOnClose () { }
+define(['../utils'], function (Utils) {
+  function SelectOnClose() {}
 
   SelectOnClose.prototype.bind = function (decorated, container, $container) {
     var self = this;
@@ -14,6 +12,10 @@ define([
   };
 
   SelectOnClose.prototype._handleSelectOnClose = function (_, params) {
+    if (this.options.get('disabled')) {
+      return;
+    }
+
     if (params && params.originalSelect2Event != null) {
       var event = params.originalSelect2Event;
 
@@ -42,7 +44,7 @@ define([
     }
 
     this.trigger('select', {
-        data: data
+      data: data
     });
   };
 

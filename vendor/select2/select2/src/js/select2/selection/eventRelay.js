@@ -1,27 +1,34 @@
-define([
-  'jquery'
-], function ($) {
-  function EventRelay () { }
+define(['jquery'], function ($) {
+  function EventRelay() {}
 
   EventRelay.prototype.bind = function (decorated, container, $container) {
     var self = this;
     var relayEvents = [
-      'open', 'opening',
-      'close', 'closing',
-      'select', 'selecting',
-      'unselect', 'unselecting',
-      'clear', 'clearing'
+      'open',
+      'opening',
+      'close',
+      'closing',
+      'select',
+      'selecting',
+      'unselect',
+      'unselecting',
+      'clear',
+      'clearing'
     ];
 
     var preventableEvents = [
-      'opening', 'closing', 'selecting', 'unselecting', 'clearing'
+      'opening',
+      'closing',
+      'selecting',
+      'unselecting',
+      'clearing'
     ];
 
     decorated.call(this, container, $container);
 
     container.on('*', function (name, params) {
       // Ignore events that should not be relayed
-      if ($.inArray(name, relayEvents) === -1) {
+      if (relayEvents.indexOf(name) === -1) {
         return;
       }
 
@@ -36,7 +43,7 @@ define([
       self.$element.trigger(evt);
 
       // Only handle preventable events if it was one
-      if ($.inArray(name, preventableEvents) === -1) {
+      if (preventableEvents.indexOf(name) === -1) {
         return;
       }
 

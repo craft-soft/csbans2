@@ -1,9 +1,5 @@
-define([
-  './select',
-  '../utils',
-  'jquery'
-], function (SelectAdapter, Utils, $) {
-  function ArrayAdapter ($element, options) {
+define(['./select', '../utils', 'jquery'], function (SelectAdapter, Utils, $) {
+  function ArrayAdapter($element, options) {
     this._dataToConvert = options.get('data') || [];
 
     ArrayAdapter.__super__.constructor.call(this, $element, options);
@@ -35,24 +31,30 @@ define([
     var self = this;
 
     var $existing = this.$element.find('option');
-    var existingIds = $existing.map(function () {
-      return self.item($(this)).id;
-    }).get();
+    var existingIds = $existing
+      .map(function () {
+        return self.item($(this)).id;
+      })
+      .get();
 
     var $options = [];
 
     // Filter out all items except for the one passed in the argument
-    function onlyItem (item) {
+    function onlyItem(item) {
       return function () {
         return $(this).val() == item.id;
       };
+    }
+
+    function itemFromOption($option) {
+      return self.item($option);
     }
 
     for (var d = 0; d < data.length; d++) {
       var item = this._normalizeItem(data[d]);
 
       // Skip items which were pre-loaded, only merge the data
-      if ($.inArray(item.id, existingIds) >= 0) {
+      if (existingIds.indexOf(item.id) >= 0) {
         var $existingOption = $existing.filter(onlyItem(item));
 
         var existingData = this.item($existingOption);
@@ -70,7 +72,13 @@ define([
       if (item.children) {
         var $children = this.convertToOptions(item.children);
 
-        Utils.appendMany($option, $children);
+        $option.append($children);
+
+        var optionData = this.item($option);
+
+        optionData.children = $children.map(itemFromOption);
+
+        Utils.StoreData($option[0], 'data', optionData);
       }
 
       $options.push($option);

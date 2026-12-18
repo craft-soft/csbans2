@@ -40,7 +40,7 @@ class SmtpTransport extends AbstractTransport
     private $stream;
     private $domain = '[127.0.0.1]';
 
-    public function __construct(AbstractStream $stream = null, EventDispatcherInterface $dispatcher = null, LoggerInterface $logger = null)
+    public function __construct(?AbstractStream $stream = null, ?EventDispatcherInterface $dispatcher = null, ?LoggerInterface $logger = null)
     {
         parent::__construct($dispatcher, $logger);
 
@@ -130,7 +130,7 @@ class SmtpTransport extends AbstractTransport
         return $this->domain;
     }
 
-    public function send(RawMessage $message, Envelope $envelope = null): ?SentMessage
+    public function send(RawMessage $message, ?Envelope $envelope = null): ?SentMessage
     {
         try {
             $message = parent::send($message, $envelope);
@@ -203,7 +203,7 @@ class SmtpTransport extends AbstractTransport
 
             $this->executeCommand("DATA\r\n", [354]);
             try {
-                foreach (AbstractStream::replace("\r\n.", "\r\n..", $message->toIterable()) as $chunk) {
+                foreach (self::encodeData($message->toIterable()) as $chunk) {
                     $this->stream->write($chunk, false);
                 }
                 $this->stream->flush();
@@ -317,6 +317,41 @@ class SmtpTransport extends AbstractTransport
         } while ($line && isset($line[3]) && ' ' !== $line[3]);
 
         return $response;
+    }
+
+    private static function encodeData(iterable $chunks): \Generator
+    {
+        $atLineStart = true;
+        $carry = '';
+
+        foreach ($chunks as $chunk) {
+            $chunk = $carry.$chunk;
+            $carry = '';
+
+            if ("\r" === substr($chunk, -1)) {
+                $carry = "\r";
+                $chunk = substr($chunk, 0, -1);
+            }
+
+            if ('' === $chunk) {
+                continue;
+            }
+
+            $chunk = str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $chunk));
+            $chunk = str_replace("\r\n.", "\r\n..", $chunk);
+
+            if ($atLineStart && '.' === $chunk[0]) {
+                $chunk = '.'.$chunk;
+            }
+
+            $atLineStart = "\n" === substr($chunk, -1);
+
+            yield $chunk;
+        }
+
+        if ('' !== $carry) {
+            yield "\r\n";
+        }
     }
 
     private function checkRestartThreshold(): void

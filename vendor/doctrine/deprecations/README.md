@@ -34,6 +34,13 @@ Alternatively, call:
 \Doctrine\Deprecations\Deprecation::enableTrackingDeprecations();
 ```
 
+To disable deduplication (useful for testing), set the `DOCTRINE_DEPRECATIONS_DEDUPLICATION`
+environment variable to `false`. Alternatively, call:
+
+```php
+\Doctrine\Deprecations\Deprecation::withoutDeduplication();
+```
+
 Tracking is enabled with all three modes and provides access to all triggered
 deprecations and their individual count:
 
@@ -148,6 +155,71 @@ class MyTest extends TestCase
         triggerTheCodeWithoutDeprecation();
     }
 }
+```
+
+## Displaying deprecations after running a PHPUnit test suite
+
+It is possible to integrate this library with PHPUnit to display all
+deprecations triggered during the test suite execution.
+
+```xml
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         colors="true"
+         bootstrap="vendor/autoload.php"
+         displayDetailsOnTestsThatTriggerDeprecations="true"
+         failOnDeprecation="true"
+    >
+    <!-- one attribute to display the deprecations, the other to fail the test suite -->
+
+    <php>
+        <!-- ensures native PHP deprecations are used -->
+        <server name="DOCTRINE_DEPRECATIONS" value="trigger"/>
+    </php>
+
+    <!-- ensures the @ operator in @trigger_error is ignored -->
+    <source ignoreSuppressionOfDeprecations="true">
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>
+```
+
+Note that you can still trigger Deprecations in your code, provided you use the
+`#[IgnoreDeprecations]` to ignore them for tests that call it.
+
+You can disable deduplication by setting the `DOCTRINE_DEPRECATIONS_DEDUPLICATION`
+environment variable to `false`:
+
+```bash
+DOCTRINE_DEPRECATIONS_DEDUPLICATION=false vendor/bin/phpunit
+```
+
+Alternatively, you can use a bootstrap file to achieve the same effect:
+
+```php
+// tests/bootstrap.php
+<?php
+
+declare(strict_types=1);
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+use Doctrine\Deprecations\Deprecation;
+
+Deprecation::withoutDeduplication();
+```
+
+Then, reference that file in your PHPUnit configuration:
+
+```xml
+<phpunit …
+        bootstrap="tests/bootstrap.php"
+        …
+    >
+    …
+</phpunit>
 ```
 
 ## What is a deprecation identifier?

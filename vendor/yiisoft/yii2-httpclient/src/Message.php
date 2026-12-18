@@ -1,4 +1,5 @@
 <?php
+
 /**
  * @link https://www.yiiframework.com/
  * @copyright Copyright (c) 2008 Yii Software LLC
@@ -12,18 +13,19 @@ use yii\base\ErrorHandler;
 use yii\web\Cookie;
 use yii\web\CookieCollection;
 use yii\web\HeaderCollection;
-use Yii;
 
 /**
  * Message represents a base HTTP message.
  *
  * @property string $content Raw body.
- * @property CookieCollection|Cookie[] $cookies The cookie collection. Note that the type of this property
- * differs in getter and setter. See [[getCookies()]] and [[setCookies()]] for details.
+ * @property-read CookieCollection $cookies The cookie collection.
+ * @property-write CookieCollection|array<Cookie>|array<array<string, mixed>> $cookies Cookie collection
+ * or cookies list.
  * @property mixed $data Content data fields.
  * @property string $format Body format name.
- * @property HeaderCollection $headers The header collection. Note that the type of this property differs in
- * getter and setter. See [[getHeaders()]] and [[setHeaders()]] for details.
+ * @property-read HeaderCollection $headers The header collection.
+ * @property-write array|HeaderCollection $headers Headers collection or headers list in format: [headerName
+ * => headerValue].
  *
  * @author Paul Klimov <klimov.paul@gmail.com>
  * @since 2.0
@@ -40,7 +42,7 @@ class Message extends Component
      */
     private $_headers;
     /**
-     * @var CookieCollection cookies.
+     * @var CookieCollection|array<Cookie>|array<array<string, mixed>> cookies.
      */
     private $_cookies;
     /**
@@ -84,7 +86,24 @@ class Message extends Component
                         $rawHeader = $value;
                         if (strpos($rawHeader, 'HTTP/') === 0) {
                             $parts = explode(' ', $rawHeader, 3);
-                            $headerCollection->add('http-code', $parts[1]);
+                            $statusCode = $parts[1] ?? '';
+                            $reasonPhrase = isset($parts[2]) ? trim($parts[2]) : '';
+                            $headerCollection->add(
+                                'http-code',
+                                $statusCode,
+                            );
+                            $headerCollection->add(
+                                'http-status-line',
+                                $rawHeader,
+                            );
+                            $headerCollection->add(
+                                'http-version',
+                                $parts[0],
+                            );
+                            $headerCollection->add(
+                                'http-reason-phrase',
+                                trim("{$statusCode} {$reasonPhrase}"),
+                            );
                         } elseif (($separatorPos = strpos($rawHeader, ':')) !== false) {
                             $name = strtolower(trim(substr($rawHeader, 0, $separatorPos)));
                             $value = trim(substr($rawHeader, $separatorPos + 1));
@@ -131,7 +150,8 @@ class Message extends Component
 
     /**
      * Sets the cookies associated with HTTP message.
-     * @param CookieCollection|Cookie[]|array $cookies cookie collection or cookies list.
+     * @param CookieCollection|array<Cookie>|array<array<string, mixed>> $cookies cookie collection
+     * or cookies list.
      * @return $this self reference.
      */
     public function setCookies($cookies)
@@ -143,7 +163,7 @@ class Message extends Component
     /**
      * Returns the cookie collection.
      * The cookie collection contains the cookies associated with HTTP message.
-     * @return CookieCollection|Cookie[] the cookie collection.
+     * @return CookieCollection the cookie collection.
      */
     public function getCookies()
     {
@@ -164,7 +184,7 @@ class Message extends Component
 
     /**
      * Adds more cookies to the already defined ones.
-     * @param Cookie[]|array $cookies additional cookies.
+     * @param array $cookies additional cookies.
      * @return $this self reference.
      */
     public function addCookies(array $cookies)
@@ -223,7 +243,6 @@ class Message extends Component
         $content = $this->getContent();
         return is_array($content) && isset($content[$key]);
     }
-
 
 
     /**

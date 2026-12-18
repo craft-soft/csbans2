@@ -5,7 +5,7 @@ License: GNU LGPL 2 only, see file LICENSE
 {{ use('lo/modules/noty/Wrapper') }}
 {{ use('app/widgets/LayoutLoginForm') }}
 {{ register_asset_bundle('app/assets/AppAsset') }}
-{{ void(this.beginPage()) }}
+{{ begin_page() }}
 <!DOCTYPE html>
 <html lang="{{ app.language }}" class="h-100">
 <head>
@@ -16,10 +16,10 @@ License: GNU LGPL 2 only, see file LICENSE
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     {{ void(this.registerCsrfMetaTags()) }}
-    {{ void(this.head()) }}
+    {{ head() }}
 </head>
 <body class="d-flex flex-column h-100">
-{{ void(this.beginBody()) }}
+{{ begin_body() }}
     <main id="main" class="flex-shrink-0" role="main">
         <div class="container">
             <div class="d-md-none main-nav-md">
@@ -105,6 +105,6 @@ License: GNU LGPL 2 only, see file LICENSE
     }) }}
     {% endif %}
 </body>
-{{ void(this.endBody()) }}
+{{ end_body() }}
 </html>
-{{ void(this.endPage()) }}
+{{ end_page() }}

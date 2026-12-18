@@ -1,7 +1,7 @@
 /*jshint browser: true */
-module('DOM integration');
+QUnit.module('DOM integration');
 
-test('adding a new unselected option changes nothing', function (assert) {
+QUnit.test('adding a new unselected option changes nothing', function (assert) {
   // Any browsers which support mutation observers will not trigger the event
   var expected = 4;
   if (window.MutationObserver) {
@@ -24,10 +24,7 @@ test('adding a new unselected option changes nothing', function (assert) {
   var Select2 = require('select2/core');
 
   var $select = $(
-    '<select>' +
-      '<option>One</option>' +
-      '<option>Two</option>' +
-    '</select>'
+    '<select>' + '<option>One</option>' + '<option>Two</option>' + '</select>'
   );
 
   $('#qunit-fixture').append($select);
@@ -35,11 +32,7 @@ test('adding a new unselected option changes nothing', function (assert) {
   var select = new Select2($select);
 
   select.on('selection:update', function (args) {
-    assert.equal(
-      args.data.length,
-      1,
-      'There was more than one selection'
-    );
+    assert.equal(args.data.length, 1, 'There was more than one selection');
 
     assert.equal(
       args.data[0].id,
@@ -52,24 +45,18 @@ test('adding a new unselected option changes nothing', function (assert) {
     }
   });
 
-  assert.equal(
-    $select.val(),
-    'One'
-  );
+  assert.equal($select.val(), 'One');
 
   var $option = $('<option>Three</option>');
 
   $select.append($option);
 
-  assert.equal(
-    $select.val(),
-    'One'
-  );
+  assert.equal($select.val(), 'One');
 
   syncDone();
 });
 
-test('adding a new selected option changes the value', function (assert) {
+QUnit.test('adding a new selected option changes the value', function (assert) {
   // handle IE 8 not being supported
   var expected = 4;
   if (!window.MutationObserver && !window.addEventListener) {
@@ -90,10 +77,7 @@ test('adding a new selected option changes the value', function (assert) {
   var Select2 = require('select2/core');
 
   var $select = $(
-    '<select>' +
-      '<option>One</option>' +
-      '<option>Two</option>' +
-    '</select>'
+    '<select>' + '<option>One</option>' + '<option>Two</option>' + '</select>'
   );
 
   $('#qunit-fixture').append($select);
@@ -101,11 +85,7 @@ test('adding a new selected option changes the value', function (assert) {
   var select = new Select2($select);
 
   select.on('selection:update', function (args) {
-    assert.equal(
-      args.data.length,
-      1,
-      'There was more than one selection'
-    );
+    assert.equal(args.data.length, 1, 'There was more than one selection');
 
     assert.equal(
       args.data[0].id,
@@ -118,24 +98,18 @@ test('adding a new selected option changes the value', function (assert) {
     }
   });
 
-  assert.equal(
-    $select.val(),
-    'One'
-  );
+  assert.equal($select.val(), 'One');
 
   var $option = $('<option selected>Three</option>');
 
   $select.append($option);
 
-  assert.equal(
-    $select.val(),
-    'Three'
-  );
+  assert.equal($select.val(), 'Three');
 
   syncDone();
 });
 
-test('removing an unselected option changes nothing', function (assert) {
+QUnit.test('removing an unselected option changes nothing', function (assert) {
   // Any browsers which support mutation observers will not trigger the event
   var expected = 4;
   if (!window.MutationObserver && !window.addEventListener) {
@@ -156,10 +130,7 @@ test('removing an unselected option changes nothing', function (assert) {
   var Select2 = require('select2/core');
 
   var $select = $(
-    '<select>' +
-      '<option>One</option>' +
-      '<option>Two</option>' +
-    '</select>'
+    '<select>' + '<option>One</option>' + '<option>Two</option>' + '</select>'
   );
 
   $('#qunit-fixture').append($select);
@@ -167,11 +138,7 @@ test('removing an unselected option changes nothing', function (assert) {
   var select = new Select2($select);
 
   select.on('selection:update', function (args) {
-    assert.equal(
-      args.data.length,
-      1,
-      'There was more than one selection'
-    );
+    assert.equal(args.data.length, 1, 'There was more than one selection');
 
     assert.equal(
       args.data[0].id,
@@ -184,22 +151,16 @@ test('removing an unselected option changes nothing', function (assert) {
     }
   });
 
-  assert.equal(
-    $select.val(),
-    'One'
-  );
+  assert.equal($select.val(), 'One');
 
   $select.children().eq(1).remove();
 
-  assert.equal(
-    $select.val(),
-    'One'
-  );
+  assert.equal($select.val(), 'One');
 
   syncDone();
 });
 
-test('removing a selected option changes the value', function (assert) {
+QUnit.test('removing a selected option changes the value', function (assert) {
   // handle IE 8 not being supported
   var expected = 3;
   if (!window.MutationObserver && !window.addEventListener) {
@@ -220,10 +181,7 @@ test('removing a selected option changes the value', function (assert) {
   var Select2 = require('select2/core');
 
   var $select = $(
-    '<select>' +
-      '<option>One</option>' +
-      '<option>Two</option>' +
-    '</select>'
+    '<select>' + '<option>One</option>' + '<option>Two</option>' + '</select>'
   );
 
   $('#qunit-fixture').append($select);
@@ -231,33 +189,23 @@ test('removing a selected option changes the value', function (assert) {
   var select = new Select2($select);
 
   select.on('selection:update', function (args) {
-    assert.equal(
-      args.data.length,
-      1,
-      'There was more than one selection'
-    );
+    assert.equal(args.data.length, 1, 'There was more than one selection');
 
     if (expected != 2) {
       asyncDone();
     }
   });
 
-  assert.equal(
-    $select.val(),
-    'One'
-  );
+  assert.equal($select.val(), 'One');
 
   $select.children().eq(0).remove();
 
-  assert.equal(
-    $select.val(),
-    'Two'
-  );
+  assert.equal($select.val(), 'Two');
 
   syncDone();
 });
 
-test('searching tags does not loose focus', function (assert) {
+QUnit.test('searching tags does not loose focus', function (assert) {
   assert.expect(1);
 
   var asyncDone = assert.async();
@@ -267,66 +215,68 @@ test('searching tags does not loose focus', function (assert) {
 
   var $select = $(
     '<select multiple="multiple">' +
-    '  <option value="1">Text1</option>' +
-    ' <option value="2">Text2</option>' +
-    '</select>'
+      '  <option value="1">Text1</option>' +
+      ' <option value="2">Text2</option>' +
+      '</select>'
   );
 
   $('#qunit-fixture').append($select);
 
-  var select = new Select2($select, {tags: true});
+  var select = new Select2($select, { tags: true });
 
   var inputEl = select.selection.$search[0];
   inputEl.focus();
 
-  select.on('selection:update', function() {
-    assert.equal(document.activeElement, inputEl);
-    asyncDone();
-  });
-
-  select.selection.trigger('query', {term: 'f'});
-  select.selection.trigger('query', {term: 'ff'});
-});
-
-
-test('adding multiple options calls selection:update once', function (assert) {
-  assert.expect(1);
-
-  var asyncDone = assert.async();
-
-  var $ = require('jquery');
-  var Select2 = require('select2/core');
-
-  var content = '<select>';
-  var options = '';
-
-  for (var i = 0; i < 4000; i++) {
-    options += '<option>' + i + '</option>';
-  }
-
-  content += options;
-  content += '</select>';
-
-  var $select = $(content);
-
-  $('#qunit-fixture').append($select);
-
-  var select = new Select2($select);
-
-  var eventCalls = 0;
-
+  var done = false;
   select.on('selection:update', function () {
-    eventCalls++;
+    if (!done) {
+      assert.equal(document.activeElement, inputEl);
+      done = true;
+      asyncDone();
+    }
   });
 
-  $select.html(options);
-
-  setTimeout(function () {
-    assert.equal(
-      eventCalls,
-      1,
-      'selection:update was called more than once'
-    );
-    asyncDone();
-  }, 0);
+  select.selection.trigger('query', { term: 'f' });
+  select.selection.trigger('query', { term: 'ff' });
 });
+
+QUnit.test(
+  'adding multiple options calls selection:update once',
+  function (assert) {
+    assert.expect(1);
+
+    var asyncDone = assert.async();
+
+    var $ = require('jquery');
+    var Select2 = require('select2/core');
+
+    var content = '<select>';
+    var options = '';
+
+    for (var i = 0; i < 4000; i++) {
+      options += '<option>' + i + '</option>';
+    }
+
+    content += options;
+    content += '</select>';
+
+    var $select = $(content);
+
+    $('#qunit-fixture').append($select);
+
+    var select = new Select2($select);
+
+    var eventCalls = 0;
+
+    select.on('selection:update', function () {
+      eventCalls++;
+    });
+
+    $select.html(options);
+
+    setTimeout(function () {
+      assert.equal(eventCalls, 1, 'selection:update was called more than once');
+      asyncDone();
+    }, 0);
+  }
+);
