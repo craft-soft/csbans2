@@ -256,7 +256,7 @@ class Factory extends \yii\base\Component implements BootstrapInterface
         $theme->setDirectory($themeName);
         $theme->setName($themeData['name']);
         $theme->setFullPath(Yii::getAlias('@themes') . DIRECTORY_SEPARATOR . $themeName);
-        $theme->setPreview($this->formatPreview($theme));
+        $theme->setPreviewResolver(fn(Theme $theme) => $this->formatPreview($theme));
         $theme->setName($themeData['name'] ?? null);
         $theme->setDescription($themeData['description'] ?? null);
         $theme->setVersion($themeData['version'] ?? null);
@@ -289,7 +289,7 @@ class Factory extends \yii\base\Component implements BootstrapInterface
         $author->setNickName($authorData['nickName']);
         $author->setFirstName($authorData['firstName'] ?? null);
         $author->setLastName($authorData['lastName'] ?? null);
-        $author->setLastName($authorData['email'] ?? null);
+        $author->setEmail($authorData['email'] ?? null);
         $author->setContacts($authorData['contacts'] ?? null);
         $author->setRole($authorData['role'] ?? null);
         $theme->addAuthor($author);
@@ -312,8 +312,10 @@ class Factory extends \yii\base\Component implements BootstrapInterface
                 return null;
             }
         ]);
-        if(!empty($files[0])) {
-            return Yii::$app->getAssetManager()->publish($files[0])[1];
+        foreach ($files as $file) {
+            if (@getimagesize($file) !== false) {
+                return Yii::$app->getAssetManager()->publish($file)[1];
+            }
         }
         return null;
     }

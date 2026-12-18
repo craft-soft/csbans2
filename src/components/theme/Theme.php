@@ -15,6 +15,8 @@ class Theme extends \yii\base\Theme
     private ?string $name = null;
     private ?string $description = null;
     private ?string $preview = null;
+    /** @var callable|null Computes the preview URL on first getPreview() call */
+    private $previewResolver = null;
     private ?string $version = null;
     private ?string $link = null;
 
@@ -116,6 +118,10 @@ class Theme extends \yii\base\Theme
      */
     public function getPreview(): ?string
     {
+        if ($this->previewResolver !== null) {
+            $this->preview = ($this->previewResolver)($this);
+            $this->previewResolver = null;
+        }
         return $this->preview;
     }
 
@@ -183,6 +189,18 @@ class Theme extends \yii\base\Theme
     public function setPreview(?string $preview): Theme
     {
         $this->preview = $preview;
+        $this->previewResolver = null;
+        return $this;
+    }
+
+    /**
+     * Sets a callback that computes the preview URL lazily, on the first getPreview() call
+     * @param callable $resolver function(Theme $theme): ?string
+     * @return Theme
+     */
+    public function setPreviewResolver(callable $resolver): Theme
+    {
+        $this->previewResolver = $resolver;
         return $this;
     }
 
